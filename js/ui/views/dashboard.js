@@ -9,6 +9,87 @@ import { escapeHtml, formatMonthLabel, formatMoney, formatShortDate } from '../.
 import { ICONS } from '../icons.js';
 import { openTransactionModal } from '../modals/transactionModal.js';
 
+const HIDDEN_WALLETS_KEY = 'expense_hidden_wallet_ids';
+
+function getHiddenWalletIds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HIDDEN_WALLETS_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenWalletIds(idSet) {
+  localStorage.setItem(HIDDEN_WALLETS_KEY, JSON.stringify(Array.from(idSet)));
+}
+
+function openWalletVisibilityModal(activeWallets, onDone) {
+  const hiddenSet = getHiddenWalletIds();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  const close = () => backdrop.remove();
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) close();
+  });
+
+  const render = () => {
+    backdrop.innerHTML = `
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3>Ẩn / hiện từng ví ở Tổng quan</h3>
+          <button type="button" class="icon-btn" data-action="close">${ICONS.close}</button>
+        </div>
+        <div class="subtle">Tắt ví nào sẽ ẩn ví đó khỏi danh sách ví trên Tổng quan (không ảnh hưởng tổng số dư và dữ liệu).</div>
+        <div class="col" style="gap:4px;">
+          ${activeWallets.map((w) => {
+            const isShown = !hiddenSet.has(w.id);
+            return `
+              <label class="menu-item" style="cursor:pointer;">
+                <span class="row" style="min-width:0;">
+                  <span class="wallet-icon-dot" style="background:${escapeHtml(w.color)}22;">${escapeHtml(w.icon)}</span>
+                  <strong class="truncate">${escapeHtml(w.name)}</strong>
+                </span>
+                <input type="checkbox" data-toggle-wid="${escapeHtml(w.id)}" ${isShown ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--accent);" />
+              </label>
+            `;
+          }).join('')}
+        </div>
+        <div class="grid-2" style="flex-shrink:0;">
+          <button type="button" class="btn btn-secondary" data-action="show-all">Hiện tất cả</button>
+          <button type="button" class="btn btn-secondary" data-action="hide-all">Ẩn tất cả</button>
+        </div>
+        <button type="button" class="btn btn-primary" style="width:100%;flex-shrink:0;" data-action="done">Xong</button>
+      </div>
+    `;
+
+    backdrop.querySelector('[data-action="close"]').addEventListener('click', close);
+    backdrop.querySelectorAll('[data-toggle-wid]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const id = cb.dataset.toggleWid;
+        if (cb.checked) hiddenSet.delete(id);
+        else hiddenSet.add(id);
+      });
+    });
+    backdrop.querySelector('[data-action="show-all"]').addEventListener('click', () => {
+      hiddenSet.clear();
+      render();
+    });
+    backdrop.querySelector('[data-action="hide-all"]').addEventListener('click', () => {
+      activeWallets.forEach((w) => hiddenSet.add(w.id));
+      render();
+    });
+    backdrop.querySelector('[data-action="done"]').addEventListener('click', () => {
+      saveHiddenWalletIds(hiddenSet);
+      close();
+      onDone();
+    });
+  };
+
+  render();
+  document.body.appendChild(backdrop);
+}
+
 export function renderDashboard(container, state, { onNavigate }) {
   const { wallets, categories, transactions, debts, budgets, monthKey, privacyHidden } = state;
   const activeWallets = wallets.filter((w) => !w.is_archived);
@@ -26,7 +107,9 @@ export function renderDashboard(container, state, { onNavigate }) {
   const budgetInfo = overallBudget ? computeBudgetProgress(overallBudget, transactions, monthKey) : null;
 
   const recent = transactions.slice(0, 6);
-  const walletsHidden = localStorage.getItem('expense_wallets_hidden') === '1';
+  const hiddenWalletIds = getHiddenWalletIds();
+  const visibleWallets = activeWallets.filter((w) => !hiddenWalletIds.has(w.id));
+  const hiddenCount = activeWallets.length - visibleWallets.length;
 
   container.innerHTML = `
     <div class="card card-hero">
@@ -34,7 +117,7 @@ export function renderDashboard(container, state, { onNavigate }) {
         <span class="muted" style="font-size:13px;font-weight:600;">Tổng số dư (${activeWallets.length} ví)</span>
         <div class="row" style="gap:6px;">
           <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-wallets" style="height:32px;font-size:12px;padding:0 10px;">
-            ${walletsHidden ? 'Hiện ví' : 'Ẩn ví'}
+            ${hiddenCount > 0 ? `Ví (${visibleWallets.length}/${activeWallets.length})` : 'Ẩn/hiện ví'}
           </button>
           <button type="button" class="icon-btn" data-action="toggle-privacy" aria-label="Ẩn/hiện số dư">
             ${privacyHidden ? ICONS.eyeOff : ICONS.eye}
@@ -42,9 +125,11 @@ export function renderDashboard(container, state, { onNavigate }) {
         </div>
       </div>
       <div class="hero-amount money">${formatMoney(totalBalance, { hidden: privacyHidden })}</div>
-      ${walletsHidden ? '' : `
+      ${visibleWallets.length === 0 ? `
+        <div class="subtle" style="padding-top:4px;">Đã ẩn tất cả ví khỏi Tổng quan. Bấm <strong>Ví (0/${activeWallets.length})</strong> để hiện lại.</div>
+      ` : `
       <div class="wallet-strip">
-        ${activeWallets.map((w) => {
+        ${visibleWallets.map((w) => {
           const bal = computeWalletBalance(w, transactions);
           return `
             <button type="button" class="wallet-pill" data-wallet-id="${escapeHtml(w.id)}">
@@ -154,9 +239,9 @@ export function renderDashboard(container, state, { onNavigate }) {
   });
 
   container.querySelector('[data-action="toggle-wallets"]').addEventListener('click', () => {
-    const next = localStorage.getItem('expense_wallets_hidden') === '1' ? '0' : '1';
-    localStorage.setItem('expense_wallets_hidden', next);
-    renderDashboard(container, state, { onNavigate });
+    openWalletVisibilityModal(activeWallets, () => {
+      renderDashboard(container, state, { onNavigate });
+    });
   });
 
   container.querySelectorAll('[data-nav]').forEach((el) => {
