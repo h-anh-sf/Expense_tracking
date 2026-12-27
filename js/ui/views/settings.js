@@ -111,8 +111,9 @@ export async function renderSettings(container, state, { onNavigate, syncEngine 
         Nhập file JSON dự phòng
         <input type="file" accept="application/json" data-action="import-json" class="hidden" />
       </label>
+      <button type="button" class="btn btn-secondary" data-action="force-update">Cập nhật giao diện mới nhất (v4)</button>
       <button type="button" class="btn btn-danger" data-action="wipe-local">Xóa sạch dữ liệu local trên máy này</button>
-      <span class="subtle">Xóa local không ảnh hưởng dữ liệu đã đồng bộ trên Google Sheets.</span>
+      <span class="subtle">Nút cập nhật giao diện chỉ làm mới cache code (giữ nguyên dữ liệu). Xóa local không ảnh hưởng dữ liệu trên Google Sheets.</span>
     </div>
   `;
 
@@ -249,6 +250,22 @@ export async function renderSettings(container, state, { onNavigate, syncEngine 
       showToast('Đã khôi phục dữ liệu từ file JSON');
     } catch {
       showToast('File JSON không hợp lệ');
+    }
+  });
+
+  container.querySelector('[data-action="force-update"]').addEventListener('click', async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      window.location.reload();
+    } catch {
+      window.location.reload();
     }
   });
 

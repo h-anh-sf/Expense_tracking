@@ -471,6 +471,13 @@ input[type="date"]::-webkit-date-and-time-value {
   gap: 14px;
 }
 
+/* Trên iPhone 14, ô ngày tiếng Việt ("ngày 27 thg 12, 2026") rất dài -> xếp 1 cột để không bao giờ tràn */
+@media (max-width: 520px) {
+  .modal-sheet .grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (min-width: 720px) {
   .modal-backdrop {
     align-items: center;

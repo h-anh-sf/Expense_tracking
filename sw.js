@@ -1,4 +1,4 @@
-const CACHE_NAME = 'expense-tracking-v3';
+const CACHE_NAME = 'expense-tracking-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -66,35 +66,25 @@ self.addEventListener('fetch', (event) => {
   // Chỉ cache tài nguyên cùng origin; bỏ qua mọi request tới Google Apps Script
   if (url.origin !== self.location.origin) return;
 
+  // Network-first: khi có mạng luôn lấy bản mới nhất từ GitHub Pages,
+  // khi mất mạng tự fallback về cache để dùng offline 100%.
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) {
-        // Stale-while-revalidate nhẹ để tự cập nhật bản mới khi có mạng
-        fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-            }
-          })
-          .catch(() => {});
-        return cached;
-      }
-
-      return fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => {
+    fetch(req, { cache: 'no-store' })
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true }).then((cached) => {
+          if (cached) return cached;
           if (req.mode === 'navigate') {
             return caches.match('./index.html');
           }
           return new Response('Offline', { status: 503 });
-        });
-    })
+        })
+      )
   );
 });
