@@ -1,6 +1,5 @@
 import { metaRepo } from '../db/repos.js';
 import { clearCryptoCache, hashPin, verifyPin } from '../utils/crypto.js';
-import { ICONS } from './icons.js';
 
 const PIN_KEY = 'pin_lock';
 const AUTO_LOCK_KEY = 'auto_lock_minutes';
@@ -41,63 +40,74 @@ export async function showLockScreen() {
   const { enabled, pinData } = await getPinConfig();
   if (!enabled || isLockVisible()) return;
 
-  let entered = '';
-  let errorText = '';
+  let isChecking = false;
 
   overlayEl = document.createElement('div');
   overlayEl.className = 'lock-screen';
-
-  const render = () => {
-    const dots = Array.from({ length: 4 }, (_, i) =>
-      `<span class="pin-dot ${i < entered.length ? 'filled' : ''}"></span>`
-    ).join('');
-
-    overlayEl.innerHTML = `
+  overlayEl.innerHTML = `
+    <form id="pin-form" style="width:min(90vw,320px);display:flex;flex-direction:column;align-items:center;gap:16px;">
       <div style="text-align:center;">
         <div style="font-size:38px;margin-bottom:8px;">🔒</div>
         <h2 style="margin:0 0 4px;font-size:21px;">Expense tracking</h2>
-        <div class="subtle">${errorText ? `<span class="text-red">${errorText}</span>` : 'Nhập mã PIN để mở khóa'}</div>
+        <div class="subtle" id="pin-status-msg">Nhập mã PIN (4 chữ số) để mở khóa</div>
       </div>
-      <div class="pin-dots">${dots}</div>
-      <div class="pin-pad">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="pin-key" data-digit="${n}">${n}</button>`).join('')}
-        <button type="button" class="pin-key" style="visibility:hidden;" aria-hidden="true"></button>
-        <button type="button" class="pin-key" data-digit="0">0</button>
-        <button type="button" class="pin-key" data-action="back" aria-label="Xóa">${ICONS.backspace}</button>
-      </div>
-    `;
 
-    overlayEl.querySelectorAll('[data-digit]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (entered.length >= 4) return;
-        errorText = '';
-        entered += btn.dataset.digit;
-        render();
+      <input
+        id="pin-native-input"
+        class="input money"
+        type="password"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        maxlength="4"
+        autocomplete="off"
+        enterkeyhint="done"
+        placeholder="••••"
+        style="text-align:center;font-size:28px;letter-spacing:0.45em;padding:12px 16px;width:200px;"
+      />
 
-        if (entered.length === 4) {
-          const ok = await verifyPin(entered, pinData);
-          if (ok) {
-            overlayEl.remove();
-            overlayEl = null;
-          } else {
-            entered = '';
-            errorText = 'Mã PIN không đúng, thử lại';
-            render();
-          }
-        }
-      });
-    });
+      <button type="submit" class="btn btn-primary" style="width:200px;">Mở khóa</button>
+    </form>
+  `;
 
-    const backBtn = overlayEl.querySelector('[data-action="back"]');
-    backBtn?.addEventListener('click', () => {
-      entered = entered.slice(0, -1);
-      errorText = '';
-      render();
-    });
+  const form = overlayEl.querySelector('#pin-form');
+  const input = overlayEl.querySelector('#pin-native-input');
+  const msgEl = overlayEl.querySelector('#pin-status-msg');
+
+  const checkPin = async () => {
+    const val = input.value.replace(/\D/g, '').slice(0, 4);
+    input.value = val;
+    if (isChecking || val.length < 4) return;
+
+    isChecking = true;
+    const ok = await verifyPin(val, pinData);
+    isChecking = false;
+
+    if (ok) {
+      if (overlayEl) {
+        overlayEl.remove();
+        overlayEl = null;
+      }
+    } else {
+      input.value = '';
+      msgEl.innerHTML = `<span class="text-red">Mã PIN không đúng, thử lại</span>`;
+      input.focus();
+    }
   };
 
-  render();
+  input.addEventListener('input', () => {
+    msgEl.textContent = 'Nhập mã PIN (4 chữ số) để mở khóa';
+    if (input.value.replace(/\D/g, '').length === 4) {
+      checkPin();
+    }
+  });
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    checkPin();
+  });
+
   document.body.appendChild(overlayEl);
+  setTimeout(() => input.focus(), 50);
 }
 
 export function initAutoLock() {

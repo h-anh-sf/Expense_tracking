@@ -21,7 +21,7 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
   const isEdit = Boolean(tx);
   const initialType = isEdit ? (tx.type.startsWith('debt_') ? 'expense' : tx.type) : mode;
 
-  let state = {
+  const state = {
     type: initialType, // expense | income | transfer | debt
     debtType: 'lend',
     expr: isEdit ? String(tx.amount) : '',
@@ -47,6 +47,13 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) close();
   });
+
+  const amountColor = () => {
+    if (state.type === 'income') return 'var(--accent)';
+    if (state.type === 'expense') return 'var(--danger)';
+    if (state.type === 'transfer') return 'var(--info)';
+    return 'var(--debt)';
+  };
 
   const render = () => {
     const currentAmount = evaluateSimpleExpression(state.expr);
@@ -82,13 +89,22 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
         ` : ''}
 
         <div class="card" style="padding:12px 14px;background:var(--surface-2);">
-          <div class="row-between">
-            <span class="subtle">Số tiền ${state.expr && /[+\-]/.test(state.expr) ? `(${escapeHtml(state.expr)})` : ''}</span>
-            <span class="subtle">VND</span>
+          <div class="row-between" style="margin-bottom:6px;">
+            <label for="tx-amount-input" class="subtle">Số tiền (VND)</label>
+            <span class="subtle money" id="tx-amount-preview" style="font-weight:700;color:${amountColor()};">${formatMoney(currentAmount)}</span>
           </div>
-          <div class="money" style="font-size:28px;font-weight:800;margin-top:2px;color:${state.type === 'income' ? 'var(--accent)' : state.type === 'expense' ? 'var(--danger)' : state.type === 'transfer' ? 'var(--info)' : 'var(--debt)'};">
-            ${formatMoney(currentAmount)}
-          </div>
+          <input
+            id="tx-amount-input"
+            class="input money"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            enterkeyhint="done"
+            data-field="expr"
+            placeholder="0 (VD: 50000 hoặc 35000+15000)"
+            value="${escapeHtml(state.expr)}"
+            style="font-size:24px;font-weight:800;padding:10px 12px;color:${amountColor()};background:var(--surface);"
+          />
         </div>
 
         ${state.type === 'debt' ? `
@@ -156,35 +172,24 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
           <input class="input" type="text" data-field="note" placeholder="Thêm ghi chú (được mã hóa E2EE khi sync)" value="${escapeHtml(state.note)}" />
         </div>
 
-        <div class="keypad">
-          <button type="button" class="key-btn" data-key="7">7</button>
-          <button type="button" class="key-btn" data-key="8">8</button>
-          <button type="button" class="key-btn" data-key="9">9</button>
-          <button type="button" class="key-btn op" data-key="back" aria-label="Xóa lùi">${ICONS.backspace}</button>
-
-          <button type="button" class="key-btn" data-key="4">4</button>
-          <button type="button" class="key-btn" data-key="5">5</button>
-          <button type="button" class="key-btn" data-key="6">6</button>
-          <button type="button" class="key-btn op" data-key="+">+</button>
-
-          <button type="button" class="key-btn" data-key="1">1</button>
-          <button type="button" class="key-btn" data-key="2">2</button>
-          <button type="button" class="key-btn" data-key="3">3</button>
-          <button type="button" class="key-btn op" data-key="-">-</button>
-
-          <button type="button" class="key-btn" data-key="000">000</button>
-          <button type="button" class="key-btn" data-key="0">0</button>
-          <button type="button" class="key-btn op" data-key="C">C</button>
-          <button type="button" class="key-btn done" data-action="save">${isEdit ? 'Cập nhật' : 'Lưu'}</button>
-        </div>
+        <button type="button" class="btn btn-primary" style="width:100%;height:48px;font-size:15.5px;" data-action="save">
+          ${isEdit ? 'Cập nhật giao dịch' : 'Lưu giao dịch'}
+        </button>
 
         ${isEdit && !tx.debt_id ? `
-          <button type="button" class="btn btn-danger" data-action="delete">Xóa giao dịch này</button>
+          <button type="button" class="btn btn-danger" style="width:100%;" data-action="delete">Xóa giao dịch này</button>
         ` : ''}
       </div>
     `;
 
     backdrop.querySelector('[data-action="close"]').addEventListener('click', close);
+
+    const amountInput = backdrop.querySelector('#tx-amount-input');
+    const amountPreview = backdrop.querySelector('#tx-amount-preview');
+    amountInput.addEventListener('input', () => {
+      state.expr = amountInput.value;
+      amountPreview.textContent = formatMoney(evaluateSimpleExpression(state.expr));
+    });
 
     backdrop.querySelectorAll('[data-type]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -203,11 +208,14 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
     backdrop.querySelectorAll('[data-cat]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.categoryId = btn.dataset.cat;
-        render();
+        backdrop.querySelectorAll('[data-cat]').forEach((el) => {
+          el.classList.toggle('selected', el.dataset.cat === state.categoryId);
+        });
       });
     });
 
     backdrop.querySelectorAll('[data-field]').forEach((el) => {
+      if (el.id === 'tx-amount-input') return;
       el.addEventListener('input', () => {
         state[el.dataset.field] = el.value;
       });
@@ -216,30 +224,11 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
       });
     });
 
-    backdrop.querySelectorAll('[data-key]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const key = btn.dataset.key;
-        if (key === 'C') state.expr = '';
-        else if (key === 'back') state.expr = state.expr.slice(0, -1);
-        else if (key === '+' || key === '-') {
-          if (!state.expr) return;
-          if (/[+\-]$/.test(state.expr)) {
-            state.expr = state.expr.slice(0, -1) + key;
-          } else {
-            state.expr += key;
-          }
-        } else {
-          if (state.expr.length >= 24) return;
-          state.expr += key;
-        }
-        render();
-      });
-    });
-
     backdrop.querySelector('[data-action="save"]').addEventListener('click', async () => {
       const amount = evaluateSimpleExpression(state.expr);
       if (amount <= 0) {
         showToast('Số tiền phải lớn hơn 0');
+        amountInput.focus();
         return;
       }
 
