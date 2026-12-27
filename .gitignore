@@ -1,0 +1,19 @@
+# Không bao giờ commit thông tin cấu hình / token / dữ liệu cá nhân
+*.local.json
+*.secret
+*.env
+.env.*
+config.local.js
+backup-*.json
+export-*.csv
+
+# File tạm của hệ điều hành & editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+#
+.agents/
+google-apps-script/

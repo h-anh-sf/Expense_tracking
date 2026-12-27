@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expense tracking — Logic Tests</title>
+  <style>
+    body { background: #0b0f14; color: #f1f5f9; font-family: system-ui, sans-serif; padding: 24px; max-width: 780px; margin: 0 auto; }
+    h1 { font-size: 20px; margin-bottom: 16px; }
+    .case { padding: 10px 14px; border-radius: 10px; margin-bottom: 8px; background: #131a22; border: 1px solid #243040; display: flex; justify-content: space-between; gap: 12px; }
+    .pass { color: #22c55e; font-weight: 700; }
+    .fail { color: #ef4444; font-weight: 700; }
+    .summary { margin-top: 16px; padding: 12px 14px; border-radius: 10px; background: #1a2330; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Expense tracking — Kiểm thử tự động (Pure JS)</h1>
+  <div id="results">Đang chạy kiểm thử...</div>
+  <div id="summary" class="summary"></div>
+
+  <script type="module">
+    import {
+      computeBudgetProgress,
+      computeDebtStatus,
+      computeMonthlySummary,
+      computeWalletBalance,
+    } from '../js/domain/calculations.js';
+    import { evaluateSimpleExpression } from '../js/utils/format.js';
+    import { decryptField, encryptField, hashPin, verifyPin } from '../js/utils/crypto.js';
+
+    const results = [];
+    async function test(name, fn) {
+      try {
+        await fn();
+        results.push({ name, ok: true });
+      } catch (err) {
+        results.push({ name, ok: false, err: err.message });
+      }
+    }
+    function assertEqual(actual, expected, msg = '') {
+      if (actual !== expected) {
+        throw new Error(`${msg} (expected ${expected}, got ${actual})`);
+      }
+    }
+
+    const wCash = { id: 'w-cash', initial_balance: 1000000, is_archived: 0, deleted_at: '' };
+    const wBank = { id: 'w-bank', initial_balance: 2000000, is_archived: 0, deleted_at: '' };
+    const month = '2026-12';
+    const dIso = '2026-12-10T10:00:00.000Z';
+
+    const txs = [
+      { id: 't1', type: 'income', wallet_id: 'w-cash', amount: 500000, occurred_at: dIso, deleted_at: '' },
+      { id: 't2', type: 'expense', wallet_id: 'w-cash', amount: 200000, occurred_at: dIso, deleted_at: '' },
+      { id: 't3', type: 'transfer', wallet_id: 'w-cash', to_wallet_id: 'w-bank', amount: 300000, occurred_at: dIso, deleted_at: '' },
+      { id: 't4', type: 'debt_lend', wallet_id: 'w-cash', debt_id: 'd1', amount: 400000, occurred_at: dIso, deleted_at: '' },
+      { id: 't5', type: 'debt_collect', wallet_id: 'w-bank', debt_id: 'd1', amount: 150000, occurred_at: dIso, deleted_at: '' },
+      { id: 't6', type: 'debt_borrow', wallet_id: 'w-bank', debt_id: 'd2', amount: 1000000, occurred_at: dIso, deleted_at: '' },
+      { id: 't7', type: 'debt_repay', wallet_id: 'w-cash', debt_id: 'd2', amount: 250000, occurred_at: dIso, deleted_at: '' },
+      { id: 't8', type: 'expense', wallet_id: 'w-cash', amount: 999999, occurred_at: dIso, deleted_at: dIso }, // đã xóa mềm
+    ];
+
+    await test('Số dư ví Tiền mặt qua đủ 7 loại giao dịch + xóa mềm', () => {
+      // 1,000,000 + 500k - 200k - 300k - 400k - 250k = 350,000
+      assertEqual(computeWalletBalance(wCash, txs), 350000);
+    });
+
+    await test('Số dư ví Ngân hàng nhận chuyển ví + thu nợ + đi vay', () => {
+      // 2,000,000 + 300k + 150k + 1,000k = 3,450,000
+      assertEqual(computeWalletBalance(wBank, txs), 3450000);
+    });
+
+    await test('Báo cáo Thu/Chi tháng KHÔNG tính giao dịch Sổ nợ & Chuyển ví', () => {
+      const s = computeMonthlySummary(txs, month);
+      assertEqual(s.income, 500000, 'income');
+      assertEqual(s.expense, 200000, 'expense');
+      assertEqual(s.net, 300000, 'net');
+    });
+
+    await test('Sổ nợ tính đúng dư nợ khi thu nợ khác ví', () => {
+      const debt = { id: 'd1', type: 'lend', principal_amount: 400000, due_date: '2099-01-01', deleted_at: '' };
+      const st = computeDebtStatus(debt, txs);
+      assertEqual(st.paid, 150000, 'paid');
+      assertEqual(st.remaining, 250000, 'remaining');
+      assertEqual(st.status, 'partial', 'status');
+      assertEqual(st.isOverdue, false, 'isOverdue');
+    });
+
+    await test('Ngân sách cảnh báo đúng ngưỡng >= 80%', () => {
+      const info = computeBudgetProgress({ category_id: '', wallet_id: '', amount_limit: 240000 }, txs, month);
+      assertEqual(info.spent, 200000, 'spent');
+      assertEqual(info.state, 'warning', 'state');
+    });
+
+    await test('Bàn phím số evaluateSimpleExpression (không dùng eval)', () => {
+      assertEqual(evaluateSimpleExpression('35000+15000-5000'), 45000);
+      assertEqual(evaluateSimpleExpression('1000-5000'), 0);
+      assertEqual(evaluateSimpleExpression(''), 0);
+    });
+
+    await test('PIN hash & verify bằng PBKDF2-SHA256', async () => {
+      const stored = await hashPin('1234');
+      assertEqual(await verifyPin('1234', stored), true, 'PIN đúng');
+      assertEqual(await verifyPin('9999', stored), false, 'PIN sai');
+    });
+
+    await test('Mã hóa & giải mã E2EE AES-GCM 256-bit (Mức 2)', async () => {
+      const secret = 'Cho anh Minh vay mua laptop';
+      const cipher = await encryptField(secret, 'MatKhauManh#2026');
+      if (!cipher.startsWith('enc:v1:')) throw new Error('Thiếu prefix enc:v1:');
+      const plain = await decryptField(cipher, 'MatKhauManh#2026');
+      assertEqual(plain, secret, 'Giải mã đúng');
+      const wrong = await decryptField(cipher, 'SaiMatKhau');
+      assertEqual(wrong, '[Sai mật khẩu E2EE]', 'Báo sai mật khẩu');
+    });
+
+    const el = document.getElementById('results');
+    el.innerHTML = results.map((r) => `
+      <div class="case">
+        <span>${r.name}${r.err ? `<br/><small style="color:#ef4444">${r.err}</small>` : ''}</span>
+        <span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span>
+      </div>
+    `).join('');
+
+    const passed = results.filter((r) => r.ok).length;
+    document.getElementById('summary').textContent = `Kết quả: ${passed}/${results.length} test PASS`;
+  </script>
+</body>
+</html>
