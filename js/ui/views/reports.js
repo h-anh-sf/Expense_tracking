@@ -2,27 +2,50 @@ import {
   computeCategoryBreakdown,
   computeMonthlySummary,
   computeSixMonthSeries,
+  computeYearlyCategoryBreakdown,
+  computeYearlySeries,
+  computeYearlySummary,
 } from '../../domain/calculations.js';
 import { renderBarChartSvg, renderDonutChartSvg } from '../../domain/charts.js';
 import { escapeHtml, formatMonthLabel, formatMoney, shiftMonthKey } from '../../utils/format.js';
 import { ICONS } from '../icons.js';
 import { store } from '../store.js';
 
+let reportPeriod = 'month'; // 'month' | 'year'
+let selectedYear = String(new Date().getFullYear());
+
 export function renderReports(container, state) {
   const { transactions, categories, monthKey, reportType, privacyHidden } = state;
-  const summary = computeMonthlySummary(transactions, monthKey);
-  const prevSummary = computeMonthlySummary(transactions, shiftMonthKey(monthKey, -1));
-  const breakdown = computeCategoryBreakdown(transactions, categories, monthKey, reportType);
-  const series = computeSixMonthSeries(transactions, monthKey);
+
+  const isYear = reportPeriod === 'year';
+  const summary = isYear
+    ? computeYearlySummary(transactions, selectedYear)
+    : computeMonthlySummary(transactions, monthKey);
+  const prevSummary = isYear
+    ? computeYearlySummary(transactions, String(Number(selectedYear) - 1))
+    : computeMonthlySummary(transactions, shiftMonthKey(monthKey, -1));
+  const breakdown = isYear
+    ? computeYearlyCategoryBreakdown(transactions, categories, selectedYear, reportType)
+    : computeCategoryBreakdown(transactions, categories, monthKey, reportType);
+  const series = isYear
+    ? computeYearlySeries(transactions, selectedYear)
+    : computeSixMonthSeries(transactions, monthKey);
 
   const expDiff = summary.expense - prevSummary.expense;
   const expDiffPct = prevSummary.expense > 0 ? Math.round((expDiff / prevSummary.expense) * 100) : null;
+  const periodLabel = isYear ? `Năm ${selectedYear}` : formatMonthLabel(monthKey);
+  const prevLabel = isYear ? 'năm trước' : 'tháng trước';
 
   container.innerHTML = `
+    <div class="tabs">
+      <button type="button" class="tab-btn ${!isYear ? 'active income' : ''}" data-period="month">Theo tháng</button>
+      <button type="button" class="tab-btn ${isYear ? 'active income' : ''}" data-period="year">Hằng năm</button>
+    </div>
+
     <div class="month-bar">
-      <button type="button" class="icon-btn" data-month="-1">${ICONS.chevronLeft}</button>
-      <strong>${formatMonthLabel(monthKey)}</strong>
-      <button type="button" class="icon-btn" data-month="1">${ICONS.chevronRight}</button>
+      <button type="button" class="icon-btn" data-step="-1">${ICONS.chevronLeft}</button>
+      <strong>${periodLabel}</strong>
+      <button type="button" class="icon-btn" data-step="1">${ICONS.chevronRight}</button>
     </div>
 
     <div class="subtle" style="padding:0 4px;">
@@ -39,13 +62,17 @@ export function renderReports(container, state) {
           <div class="subtle">Chi tiêu</div>
           <div class="money text-red" style="font-size:19px;font-weight:800;">${formatMoney(summary.expense, { hidden: privacyHidden })}</div>
           ${expDiffPct !== null && !privacyHidden ? `
-            <div class="subtle" style="margin-top:2px;">${expDiff > 0 ? `Tăng ${expDiffPct}%` : expDiff < 0 ? `Giảm ${Math.abs(expDiffPct)}%` : 'Bằng'} tháng trước</div>
+            <div class="subtle" style="margin-top:2px;">${expDiff > 0 ? `Tăng ${expDiffPct}%` : expDiff < 0 ? `Giảm ${Math.abs(expDiffPct)}%` : 'Bằng'} ${prevLabel}</div>
           ` : ''}
         </div>
       </div>
+      <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+        <span class="subtle">Chênh lệch (${isYear ? 'tiết kiệm năm' : 'còn lại tháng'})</span>
+        <strong class="money ${summary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(summary.net, { hidden: privacyHidden, sign: true })}</strong>
+      </div>
     </div>
 
-    <div class="desktop-grid-2" style="display:grid;gap:14px;">
+    <div class="desktop-grid-2">
       <div class="card">
         <div class="row-between" style="margin-bottom:12px;">
           <h3 class="card-title">Cơ cấu theo danh mục</h3>
@@ -60,7 +87,7 @@ export function renderReports(container, state) {
             centerLabel: reportType === 'expense' ? 'Tổng chi' : 'Tổng thu',
           })}
           <div class="chart-legend">
-            ${breakdown.items.length === 0 ? `<div class="empty-state" style="padding:8px;">Không có dữ liệu tháng này.</div>` : breakdown.items.map((item) => `
+            ${breakdown.items.length === 0 ? `<div class="empty-state" style="padding:8px;">Không có dữ liệu ${isYear ? 'năm' : 'tháng'} này.</div>` : breakdown.items.map((item) => `
               <div class="legend-row">
                 <div class="row" style="min-width:0;">
                   <span class="legend-dot" style="background:${escapeHtml(item.color)};"></span>
@@ -78,7 +105,7 @@ export function renderReports(container, state) {
 
       <div class="card">
         <div class="row-between" style="margin-bottom:10px;">
-          <h3 class="card-title">Thu vs Chi (6 tháng)</h3>
+          <h3 class="card-title">${isYear ? `Thu vs Chi 12 tháng (${selectedYear})` : 'Thu vs Chi (6 tháng)'}</h3>
           <div class="row" style="font-size:12px;">
             <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--accent);"></span>Thu</span>
             <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--danger);"></span>Chi</span>
@@ -89,9 +116,25 @@ export function renderReports(container, state) {
     </div>
   `;
 
-  container.querySelectorAll('[data-month]').forEach((btn) => {
+  container.querySelectorAll('[data-period]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      store.patch({ monthKey: shiftMonthKey(monthKey, Number(btn.dataset.month)) });
+      reportPeriod = btn.dataset.period;
+      if (reportPeriod === 'year') {
+        selectedYear = monthKey.slice(0, 4);
+      }
+      renderReports(container, store.state);
+    });
+  });
+
+  container.querySelectorAll('[data-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const delta = Number(btn.dataset.step);
+      if (isYear) {
+        selectedYear = String(Number(selectedYear) + delta);
+        renderReports(container, store.state);
+      } else {
+        store.patch({ monthKey: shiftMonthKey(monthKey, delta) });
+      }
     });
   });
 

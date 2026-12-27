@@ -56,7 +56,7 @@ export function renderDashboard(container, state, { onNavigate }) {
       </div>
     </div>
 
-    <div class="desktop-grid-2" style="display:grid;gap:14px;">
+    <div class="desktop-grid-2">
       <div class="col" style="gap:14px;">
         <div class="card">
           <div class="row-between" style="margin-bottom:12px;">

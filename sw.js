@@ -1,8 +1,9 @@
-const CACHE_NAME = 'expense-tracking-v6';
+const CACHE_NAME = 'expense-tracking-v8';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './assets/icons/app-icon.jpg',
   './assets/icons/icon.svg',
   './assets/icons/icon-maskable.svg',
   './css/tokens.css',

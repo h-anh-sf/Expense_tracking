@@ -114,6 +114,70 @@ export function computeSixMonthSeries(transactions, anchorMonthKey) {
   return series;
 }
 
+export function computeYearlySummary(transactions, yearStr) {
+  const yPrefix = `${yearStr}-`;
+  let income = 0;
+  let expense = 0;
+
+  for (const tx of transactions) {
+    if (tx.deleted_at) continue;
+    if (!toMonthKey(tx.occurred_at).startsWith(yPrefix)) continue;
+    const amt = Math.round(Number(tx.amount) || 0);
+    if (tx.type === 'income') income += amt;
+    else if (tx.type === 'expense') expense += amt;
+  }
+
+  return { income, expense, net: income - expense };
+}
+
+export function computeYearlySeries(transactions, yearStr) {
+  const series = [];
+  for (let m = 1; m <= 12; m++) {
+    const mKey = `${yearStr}-${String(m).padStart(2, '0')}`;
+    const { income, expense } = computeMonthlySummary(transactions, mKey);
+    series.push({
+      monthKey: mKey,
+      label: `T${m}`,
+      income,
+      expense,
+    });
+  }
+  return series;
+}
+
+export function computeYearlyCategoryBreakdown(transactions, categories, yearStr, type = 'expense') {
+  const yPrefix = `${yearStr}-`;
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+  const totals = new Map();
+  let grandTotal = 0;
+
+  for (const tx of transactions) {
+    if (tx.deleted_at || tx.type !== type) continue;
+    if (!toMonthKey(tx.occurred_at).startsWith(yPrefix)) continue;
+    const amt = Math.round(Number(tx.amount) || 0);
+    if (amt <= 0) continue;
+    const key = tx.category_id || '__uncategorized__';
+    totals.set(key, (totals.get(key) || 0) + amt);
+    grandTotal += amt;
+  }
+
+  const items = [];
+  for (const [id, amount] of totals.entries()) {
+    const cat = catMap.get(id);
+    items.push({
+      id,
+      name: cat?.name || 'Khác',
+      icon: cat?.icon || '🧾',
+      color: cat?.color || '#64748B',
+      amount,
+      percent: grandTotal > 0 ? (amount / grandTotal) * 100 : 0,
+    });
+  }
+
+  items.sort((a, b) => b.amount - a.amount);
+  return { total: grandTotal, items };
+}
+
 /**
  * Trạng thái khoản nợ (tính dẫn xuất từ các giao dịch debt_collect / debt_repay).
  */

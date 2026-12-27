@@ -58,7 +58,7 @@ function renderShell() {
     <div class="app-shell">
       <aside class="sidebar">
         <div class="sidebar-brand">
-          <img src="./assets/icons/icon.svg" alt="Expense tracking" />
+          <img src="./assets/icons/app-icon.jpg" alt="Expense tracking" style="object-fit:cover;background:#fff;" />
           <strong>Expense tracking</strong>
         </div>
         <button type="button" class="btn btn-primary" data-action="quick-add" style="margin-bottom:8px;">
