@@ -530,6 +530,7 @@ input[type="date"]::-webkit-date-and-time-value {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .cat-tree-row {
@@ -541,6 +542,8 @@ input[type="date"]::-webkit-date-and-time-value {
   text-align: left;
   transition: background 0.12s ease;
   position: relative;
+  flex-shrink: 0;
+  min-height: 54px;
 }
 
 .cat-tree-row:hover,

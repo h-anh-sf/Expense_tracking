@@ -134,19 +134,19 @@ export function openCategoryPickerModal({ type = 'expense', selectedId = '', onS
   const render = () => {
     const groups = buildCategoryTree(store.state.categories, type, query);
     backdrop.innerHTML = `
-      <div class="modal-sheet" role="dialog" aria-modal="true" style="max-height:88dvh;">
+      <div class="modal-sheet" role="dialog" aria-modal="true" style="height:86dvh;max-height:86dvh;overflow:hidden;">
         <div class="modal-header">
           <h3>Chọn nhóm (${type === 'expense' ? 'Khoản chi' : 'Khoản thu'})</h3>
           <button type="button" class="icon-btn" data-action="close">${ICONS.close}</button>
         </div>
 
-        <button type="button" class="btn btn-secondary" style="width:100%;color:var(--accent);border-color:rgba(34,197,94,0.35);" data-action="new-cat">
+        <button type="button" class="btn btn-secondary" style="width:100%;flex-shrink:0;min-height:46px;color:var(--accent);border-color:rgba(34,197,94,0.35);" data-action="new-cat">
           + Nhóm mới
         </button>
 
-        <input class="input" type="search" data-action="search" placeholder="🔍 Tìm kiếm nhóm..." value="${escapeHtml(query)}" />
+        <input class="input" type="search" data-action="search" style="flex-shrink:0;" placeholder="🔍 Tìm kiếm nhóm..." value="${escapeHtml(query)}" />
 
-        <div class="col" style="gap:10px;overflow-y:auto;padding-bottom:8px;" id="picker-tree-list">
+        <div class="col" style="gap:10px;flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:16px;" id="picker-tree-list">
           ${renderCategoryTreeHtml(groups, { selectedId, dataAttr: 'data-pick-cat' })}
         </div>
       </div>
