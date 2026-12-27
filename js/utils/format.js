@@ -119,6 +119,19 @@ export function evaluateSimpleExpression(expr) {
   return Math.max(0, Math.round(total));
 }
 
+/**
+ * Định dạng chuỗi số tiền khi đang gõ (có dấu chấm phân cách nghìn).
+ * VD: "1000000" -> "1.000.000", "35000+15000" -> "35.000+15.000"
+ */
+export function formatAmountInput(expr) {
+  const cleaned = String(expr || '').replace(/[^\d+\-]/g, '');
+  if (!cleaned) return '';
+  return cleaned.replace(/\d+/g, (num) => {
+    const stripped = num.replace(/^0+(?=\d)/, '');
+    return stripped.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  });
+}
+
 export function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')

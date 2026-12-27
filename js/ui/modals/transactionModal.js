@@ -3,12 +3,14 @@ import {
   dateInputToIso,
   escapeHtml,
   evaluateSimpleExpression,
+  formatAmountInput,
   formatMoney,
   toDateInputValue,
 } from '../../utils/format.js';
 import { ICONS } from '../icons.js';
 import { store } from '../store.js';
 import { showToast } from '../toast.js';
+import { openCategoryPickerModal } from '../views/categories.js';
 
 export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
   const { wallets, categories } = store.state;
@@ -24,7 +26,7 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
   const state = {
     type: initialType, // expense | income | transfer | debt
     debtType: 'lend',
-    expr: isEdit ? String(tx.amount) : '',
+    expr: isEdit ? formatAmountInput(String(tx.amount)) : '',
     walletId: tx?.wallet_id || activeWallets[0].id,
     toWalletId: tx?.to_wallet_id || (activeWallets[1]?.id || activeWallets[0].id),
     categoryId: tx?.category_id || '',
@@ -57,10 +59,14 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
 
   const render = () => {
     const currentAmount = evaluateSimpleExpression(state.expr);
-    const filteredCats = categories.filter((c) => c.type === state.type);
+    const filteredCats = store.state.categories.filter((c) => c.type === state.type);
     if ((state.type === 'expense' || state.type === 'income') && !filteredCats.some((c) => c.id === state.categoryId)) {
       state.categoryId = filteredCats[0]?.id || '';
     }
+    const selectedCat = filteredCats.find((c) => c.id === state.categoryId) || null;
+    const parentCat = selectedCat?.parent_id
+      ? store.state.categories.find((c) => c.id === selectedCat.parent_id)
+      : null;
 
     const walletOptions = (selectedId) => activeWallets
       .map((w) => `<option value="${escapeHtml(w.id)}" ${w.id === selectedId ? 'selected' : ''}>${escapeHtml(w.icon)} ${escapeHtml(w.name)}</option>`)
@@ -80,7 +86,7 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
         </div>
 
         ${!isEdit ? `
-        <div class="tabs">
+        <div class="tabs" style="flex-shrink:0;">
           <button type="button" class="tab-btn ${state.type === 'expense' ? 'active expense' : ''}" data-type="expense">Chi tiêu</button>
           <button type="button" class="tab-btn ${state.type === 'income' ? 'active income' : ''}" data-type="income">Thu nhập</button>
           <button type="button" class="tab-btn ${state.type === 'transfer' ? 'active transfer' : ''}" data-type="transfer">Chuyển ví</button>
@@ -88,7 +94,7 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
         </div>
         ` : ''}
 
-        <div class="card" style="padding:12px 14px;background:var(--surface-2);">
+        <div class="card" style="padding:12px 14px;background:var(--surface-2);flex-shrink:0;">
           <div class="row-between" style="margin-bottom:6px;">
             <label for="tx-amount-input" class="subtle">Số tiền (VND)</label>
             <span class="subtle money" id="tx-amount-preview" style="font-weight:700;color:${amountColor()};">${formatMoney(currentAmount)}</span>
@@ -101,14 +107,14 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
             autocomplete="off"
             enterkeyhint="done"
             data-field="expr"
-            placeholder="0 (VD: 50000 hoặc 35000+15000)"
+            placeholder="0 (VD: 1.000.000)"
             value="${escapeHtml(state.expr)}"
-            style="font-size:24px;font-weight:800;padding:10px 12px;color:${amountColor()};background:var(--surface);"
+            style="font-size:26px;font-weight:800;padding:12px 14px;color:${amountColor()};background:var(--surface);"
           />
         </div>
 
         ${state.type === 'debt' ? `
-          <div class="tabs">
+          <div class="tabs" style="flex-shrink:0;">
             <button type="button" class="tab-btn ${state.debtType === 'lend' ? 'active income' : ''}" data-debt-type="lend">Cho vay (ra khỏi ví)</button>
             <button type="button" class="tab-btn ${state.debtType === 'borrow' ? 'active expense' : ''}" data-debt-type="borrow">Đi vay (vào ví)</button>
           </div>
@@ -155,15 +161,19 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
 
         ${(state.type === 'expense' || state.type === 'income') ? `
           <div class="field">
-            <label>Danh mục</label>
-            <div class="cat-grid">
-              ${filteredCats.map((c) => `
-                <button type="button" class="cat-chip ${c.id === state.categoryId ? 'selected' : ''}" data-cat="${escapeHtml(c.id)}">
-                  <span class="cat-chip-icon" style="background:${escapeHtml(c.color)}22;color:${escapeHtml(c.color)};">${escapeHtml(c.icon)}</span>
-                  <span class="truncate" style="max-width:100%;">${escapeHtml(c.name)}</span>
-                </button>
-              `).join('')}
-            </div>
+            <label>Danh mục (nhóm)</label>
+            <button type="button" class="cat-picker-trigger" data-action="pick-category">
+              <div class="row" style="min-width:0;">
+                <span class="tx-icon" style="background:${escapeHtml(selectedCat?.color || '#64748B')}22;color:${escapeHtml(selectedCat?.color || '#64748B')};">
+                  ${escapeHtml(selectedCat?.icon || '🧾')}
+                </span>
+                <div class="col" style="gap:1px;min-width:0;">
+                  <strong class="truncate">${escapeHtml(selectedCat?.name || 'Chọn nhóm')}</strong>
+                  ${parentCat ? `<span class="subtle truncate">Thuộc: ${escapeHtml(parentCat.name)}</span>` : `<span class="subtle">Bấm để đổi hoặc thêm nhóm mới</span>`}
+                </div>
+              </div>
+              <span class="muted" style="flex-shrink:0;">${ICONS.chevronRight}</span>
+            </button>
           </div>
         ` : ''}
 
@@ -172,12 +182,12 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
           <input class="input" type="text" data-field="note" placeholder="Thêm ghi chú (được mã hóa E2EE khi sync)" value="${escapeHtml(state.note)}" />
         </div>
 
-        <button type="button" class="btn btn-primary" style="width:100%;height:48px;font-size:15.5px;" data-action="save">
+        <button type="button" class="btn btn-primary btn-save-tx" style="width:100%;height:54px;min-height:54px;flex-shrink:0;font-size:16px;" data-action="save">
           ${isEdit ? 'Cập nhật giao dịch' : 'Lưu giao dịch'}
         </button>
 
         ${isEdit && !tx.debt_id ? `
-          <button type="button" class="btn btn-danger" style="width:100%;" data-action="delete">Xóa giao dịch này</button>
+          <button type="button" class="btn btn-danger" style="width:100%;min-height:48px;flex-shrink:0;" data-action="delete">Xóa giao dịch này</button>
         ` : ''}
       </div>
     `;
@@ -187,7 +197,11 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
     const amountInput = backdrop.querySelector('#tx-amount-input');
     const amountPreview = backdrop.querySelector('#tx-amount-preview');
     amountInput.addEventListener('input', () => {
-      state.expr = amountInput.value;
+      const formatted = formatAmountInput(amountInput.value);
+      state.expr = formatted;
+      if (amountInput.value !== formatted) {
+        amountInput.value = formatted;
+      }
       amountPreview.textContent = formatMoney(evaluateSimpleExpression(state.expr));
     });
 
@@ -205,12 +219,14 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
       });
     });
 
-    backdrop.querySelectorAll('[data-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.categoryId = btn.dataset.cat;
-        backdrop.querySelectorAll('[data-cat]').forEach((el) => {
-          el.classList.toggle('selected', el.dataset.cat === state.categoryId);
-        });
+    backdrop.querySelector('[data-action="pick-category"]')?.addEventListener('click', () => {
+      openCategoryPickerModal({
+        type: state.type,
+        selectedId: state.categoryId,
+        onSelect: (cat) => {
+          state.categoryId = cat.id;
+          render();
+        },
       });
     });
 

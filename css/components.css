@@ -490,11 +490,103 @@ input[type="date"]::-webkit-date-and-time-value {
   }
 }
 
+/* Đảm bảo nút trong modal không bao giờ bị co chiều cao bởi flexbox */
+.modal-sheet > .btn,
+.modal-sheet .btn-save-tx {
+  flex-shrink: 0;
+  min-height: 52px;
+}
+
 .modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Money Lover style Category Tree */
+.cat-picker-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  text-align: left;
+  transition: border-color 0.15s ease;
+}
+
+.cat-picker-trigger:active,
+.cat-picker-trigger:hover {
+  border-color: var(--accent);
+}
+
+.cat-tree-group {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.cat-tree-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  transition: background 0.12s ease;
+  position: relative;
+}
+
+.cat-tree-row:hover,
+.cat-tree-row:active {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cat-tree-row.selected {
+  background: var(--accent-dim);
+}
+
+.cat-tree-parent {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.cat-tree-child {
+  padding-left: 46px;
+  border-top: 1px solid var(--border-subtle);
+  font-weight: 550;
+  font-size: 14.5px;
+}
+
+/* Đường nối cây cha -> con kiểu Money Lover */
+.cat-tree-child::before {
+  content: '';
+  position: absolute;
+  left: 26px;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--border);
+}
+
+.cat-tree-child:last-child::before {
+  bottom: 50%;
+}
+
+.cat-tree-child::after {
+  content: '';
+  position: absolute;
+  left: 26px;
+  top: 50%;
+  width: 14px;
+  height: 1.5px;
+  background: var(--border);
 }
 
 .modal-header h3 {

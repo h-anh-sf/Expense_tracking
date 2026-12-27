@@ -1,5 +1,5 @@
 import { setOnMutation } from './db/repos.js';
-import { seedIfEmpty } from './db/seed.js';
+import { seedIfEmpty, upgradeCategoryTree } from './db/seed.js';
 import { SyncEngine } from './sync/syncEngine.js';
 import { ICONS } from './ui/icons.js';
 import { initAutoLock, showLockScreen } from './ui/lockScreen.js';
@@ -216,6 +216,7 @@ async function boot() {
   });
 
   await seedIfEmpty();
+  await upgradeCategoryTree();
   await store.reloadData();
 
   setOnMutation(() => syncEngine.scheduleDebouncedSync());
