@@ -26,16 +26,23 @@ export function renderDashboard(container, state, { onNavigate }) {
   const budgetInfo = overallBudget ? computeBudgetProgress(overallBudget, transactions, monthKey) : null;
 
   const recent = transactions.slice(0, 6);
+  const walletsHidden = localStorage.getItem('expense_wallets_hidden') === '1';
 
   container.innerHTML = `
     <div class="card card-hero">
       <div class="row-between">
         <span class="muted" style="font-size:13px;font-weight:600;">Tổng số dư (${activeWallets.length} ví)</span>
-        <button type="button" class="icon-btn" data-action="toggle-privacy" aria-label="Ẩn/hiện số dư">
-          ${privacyHidden ? ICONS.eyeOff : ICONS.eye}
-        </button>
+        <div class="row" style="gap:6px;">
+          <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-wallets" style="height:32px;font-size:12px;padding:0 10px;">
+            ${walletsHidden ? 'Hiện ví' : 'Ẩn ví'}
+          </button>
+          <button type="button" class="icon-btn" data-action="toggle-privacy" aria-label="Ẩn/hiện số dư">
+            ${privacyHidden ? ICONS.eyeOff : ICONS.eye}
+          </button>
+        </div>
       </div>
       <div class="hero-amount money">${formatMoney(totalBalance, { hidden: privacyHidden })}</div>
+      ${walletsHidden ? '' : `
       <div class="wallet-strip">
         ${activeWallets.map((w) => {
           const bal = computeWalletBalance(w, transactions);
@@ -54,6 +61,7 @@ export function renderDashboard(container, state, { onNavigate }) {
           <span class="subtle">Quản lý ví</span>
         </button>
       </div>
+      `}
     </div>
 
     <div class="desktop-grid-2">
@@ -143,6 +151,12 @@ export function renderDashboard(container, state, { onNavigate }) {
 
   container.querySelector('[data-action="toggle-privacy"]').addEventListener('click', () => {
     onNavigate('__toggle_privacy__');
+  });
+
+  container.querySelector('[data-action="toggle-wallets"]').addEventListener('click', () => {
+    const next = localStorage.getItem('expense_wallets_hidden') === '1' ? '0' : '1';
+    localStorage.setItem('expense_wallets_hidden', next);
+    renderDashboard(container, state, { onNavigate });
   });
 
   container.querySelectorAll('[data-nav]').forEach((el) => {

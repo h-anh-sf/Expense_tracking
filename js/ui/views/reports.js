@@ -13,28 +13,35 @@ import { store } from '../store.js';
 
 let reportPeriod = 'month'; // 'month' | 'year'
 let selectedYear = String(new Date().getFullYear());
+let selectedWalletId = ''; // '' = tất cả ví
 
 export function renderReports(container, state) {
-  const { transactions, categories, monthKey, reportType, privacyHidden } = state;
+  const { transactions, categories, wallets, monthKey, reportType, privacyHidden } = state;
+
+  // Lọc theo ví nếu người dùng chọn 1 ví cụ thể
+  const filteredTx = selectedWalletId
+    ? transactions.filter((t) => t.wallet_id === selectedWalletId)
+    : transactions;
 
   const isYear = reportPeriod === 'year';
   const summary = isYear
-    ? computeYearlySummary(transactions, selectedYear)
-    : computeMonthlySummary(transactions, monthKey);
+    ? computeYearlySummary(filteredTx, selectedYear)
+    : computeMonthlySummary(filteredTx, monthKey);
   const prevSummary = isYear
-    ? computeYearlySummary(transactions, String(Number(selectedYear) - 1))
-    : computeMonthlySummary(transactions, shiftMonthKey(monthKey, -1));
+    ? computeYearlySummary(filteredTx, String(Number(selectedYear) - 1))
+    : computeMonthlySummary(filteredTx, shiftMonthKey(monthKey, -1));
   const breakdown = isYear
-    ? computeYearlyCategoryBreakdown(transactions, categories, selectedYear, reportType)
-    : computeCategoryBreakdown(transactions, categories, monthKey, reportType);
+    ? computeYearlyCategoryBreakdown(filteredTx, categories, selectedYear, reportType)
+    : computeCategoryBreakdown(filteredTx, categories, monthKey, reportType);
   const series = isYear
-    ? computeYearlySeries(transactions, selectedYear)
-    : computeSixMonthSeries(transactions, monthKey);
+    ? computeYearlySeries(filteredTx, selectedYear)
+    : computeSixMonthSeries(filteredTx, monthKey);
 
   const expDiff = summary.expense - prevSummary.expense;
   const expDiffPct = prevSummary.expense > 0 ? Math.round((expDiff / prevSummary.expense) * 100) : null;
   const periodLabel = isYear ? `Năm ${selectedYear}` : formatMonthLabel(monthKey);
   const prevLabel = isYear ? 'năm trước' : 'tháng trước';
+  const selectedWallet = selectedWalletId ? wallets.find((w) => w.id === selectedWalletId) : null;
 
   container.innerHTML = `
     <div class="tabs">
@@ -42,14 +49,20 @@ export function renderReports(container, state) {
       <button type="button" class="tab-btn ${isYear ? 'active income' : ''}" data-period="year">Hằng năm</button>
     </div>
 
-    <div class="month-bar">
-      <button type="button" class="icon-btn" data-step="-1">${ICONS.chevronLeft}</button>
-      <strong>${periodLabel}</strong>
-      <button type="button" class="icon-btn" data-step="1">${ICONS.chevronRight}</button>
+    <div class="grid-2">
+      <div class="month-bar">
+        <button type="button" class="icon-btn" data-step="-1">${ICONS.chevronLeft}</button>
+        <strong>${periodLabel}</strong>
+        <button type="button" class="icon-btn" data-step="1">${ICONS.chevronRight}</button>
+      </div>
+      <select class="select" data-action="filter-wallet" aria-label="Lọc báo cáo theo ví">
+        <option value="" ${!selectedWalletId ? 'selected' : ''}>Tất cả ví</option>
+        ${wallets.map((w) => `<option value="${escapeHtml(w.id)}" ${w.id === selectedWalletId ? 'selected' : ''}>${escapeHtml(w.icon)} ${escapeHtml(w.name)}</option>`).join('')}
+      </select>
     </div>
 
     <div class="subtle" style="padding:0 4px;">
-      * Báo cáo chỉ tính giao dịch Thu / Chi thông thường (không gồm Sổ nợ & Chuyển ví).
+      * Báo cáo ${selectedWallet ? `cho ví <strong>${escapeHtml(selectedWallet.name)}</strong> ` : ''}chỉ tính Thu / Chi thông thường (không gồm Sổ nợ & Chuyển ví).
     </div>
 
     <div class="card">
@@ -124,6 +137,11 @@ export function renderReports(container, state) {
       }
       renderReports(container, store.state);
     });
+  });
+
+  container.querySelector('[data-action="filter-wallet"]').addEventListener('change', (e) => {
+    selectedWalletId = e.target.value;
+    renderReports(container, store.state);
   });
 
   container.querySelectorAll('[data-step]').forEach((btn) => {
