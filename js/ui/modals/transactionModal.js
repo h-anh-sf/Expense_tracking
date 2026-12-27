@@ -22,13 +22,16 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
 
   const isEdit = Boolean(tx);
   const initialType = isEdit ? (tx.type.startsWith('debt_') ? 'expense' : tx.type) : mode;
+  const preferredWalletId = (!isEdit && store.state.route === 'transactions' && store.state.txFilter?.walletId && activeWallets.some((w) => w.id === store.state.txFilter.walletId))
+    ? store.state.txFilter.walletId
+    : activeWallets[0].id;
 
   const state = {
     type: initialType, // expense | income | transfer | debt
     debtType: 'lend',
     expr: isEdit ? formatAmountInput(String(tx.amount)) : '',
-    walletId: tx?.wallet_id || activeWallets[0].id,
-    toWalletId: tx?.to_wallet_id || (activeWallets[1]?.id || activeWallets[0].id),
+    walletId: tx?.wallet_id || preferredWalletId,
+    toWalletId: tx?.to_wallet_id || (activeWallets.find((w) => w.id !== preferredWalletId)?.id || activeWallets[0].id),
     categoryId: tx?.category_id || '',
     date: toDateInputValue(tx?.occurred_at || new Date().toISOString()),
     note: tx?.note || '',
