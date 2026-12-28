@@ -15,6 +15,7 @@ export class SyncEngine {
     this.onStatusChange = onStatusChange;
     this.onDataUpdated = onDataUpdated;
     this.isSyncing = false;
+    this.pendingResync = false;
     this.debounceTimer = null;
     this.retryTimer = null;
     this.intervalTimer = null;
@@ -152,7 +153,10 @@ export class SyncEngine {
   }
 
   async syncNow({ fullPull = false, reason = 'manual' } = {}) {
-    if (this.isSyncing) return { ok: false, skipped: true };
+    if (this.isSyncing) {
+      this.pendingResync = true;
+      return { ok: false, skipped: true };
+    }
 
     const cfg = await this.getConfig();
     if (!this.isConfigured(cfg)) {
@@ -226,34 +230,41 @@ export class SyncEngine {
         decodedConflicts.push({ entity: c.entity, record: decoded });
       }
 
-      const queueByKey = new Map(queueItems.map((q) => [q.key, q]));
+      // Đọc trạng thái MỚI NHẤT trong IndexedDB để tránh race condition
+      // khi người dùng sửa bản ghi ngay trong lúc request sync đang chờ server trả về
+      const currentQueue = await getAll('sync_queue');
+      const currentQueueMap = new Map(currentQueue.map((q) => [q.key, q]));
+      const liveLocalMap = new Map();
+      for (const { entity, record } of [...decodedConflicts, ...decodedUpdates]) {
+        const key = `${entity}:${record.id}`;
+        if (!liveLocalMap.has(key)) {
+          const live = await getByKey(entity, record.id);
+          if (live) liveLocalMap.set(key, live);
+        }
+      }
+
       const touchedStores = [...ENTITY_NAMES, 'sync_queue', 'sync_meta'];
 
       // Merge an toàn trong 1 transaction
       await runTransaction(touchedStores, 'readwrite', (tx) => {
         const qStore = tx.objectStore('sync_queue');
 
-        // Xóa khỏi queue các bản ghi đã được server xác nhận & không bị sửa thêm trong lúc sync
+        // 1. Chỉ xóa khỏi queue nếu bản ghi KHÔNG bị sửa thêm trong lúc chờ server
         for (const item of queueItems) {
-          if (ackSet.has(item.key)) {
+          if (!ackSet.has(item.key)) continue;
+          const liveQ = currentQueueMap.get(item.key);
+          if (liveQ && liveQ.updated_at === item.updated_at) {
             qStore.delete(item.key);
           }
         }
 
-        // Áp dụng các bản conflict (server mới hơn)
-        for (const { entity, record } of decodedConflicts) {
-          tx.objectStore(entity).put(record);
-        }
-
-        // Áp dụng delta updates (không ghi đè bản local đang pending mới hơn)
-        for (const { entity, record } of decodedUpdates) {
+        // 2. Chỉ ghi đè bản từ server (conflicts / updates) nếu KHÔNG cũ hơn bản local hiện tại
+        for (const { entity, record } of [...decodedConflicts, ...decodedUpdates]) {
           const qKey = `${entity}:${record.id}`;
-          const pending = queueByKey.get(qKey);
-          if (pending && !ackSet.has(qKey)) {
-            const localMs = Date.parse(pending.updated_at || '') || 0;
-            const remoteMs = Date.parse(record.updated_at || '') || 0;
-            if (localMs > remoteMs) continue;
-          }
+          const liveLocal = liveLocalMap.get(qKey);
+          const localMs = Date.parse(liveLocal?.updated_at || '') || 0;
+          const remoteMs = Date.parse(record.updated_at || '') || 0;
+          if (localMs > remoteMs) continue;
           tx.objectStore(entity).put(record);
         }
 
@@ -296,6 +307,12 @@ export class SyncEngine {
       return { ok: false, error: code, message: msg };
     } finally {
       this.isSyncing = false;
+      if (this.pendingResync) {
+        this.pendingResync = false;
+        setTimeout(() => {
+          if (navigator.onLine) this.syncNow({ reason: 'pending-resync' });
+        }, 300);
+      }
     }
   }
 

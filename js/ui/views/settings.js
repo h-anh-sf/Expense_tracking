@@ -111,7 +111,7 @@ export async function renderSettings(container, state, { onNavigate, syncEngine 
         Nhập file JSON dự phòng
         <input type="file" accept="application/json" data-action="import-json" class="hidden" />
       </label>
-      <button type="button" class="btn btn-secondary" data-action="force-update">Cập nhật giao diện mới nhất (v11)</button>
+      <button type="button" class="btn btn-secondary" data-action="force-update">Cập nhật giao diện mới nhất (v12)</button>
       <button type="button" class="btn btn-danger" data-action="wipe-local">Xóa sạch dữ liệu local trên máy này</button>
       <span class="subtle">Nút cập nhật giao diện chỉ làm mới cache code (giữ nguyên dữ liệu). Xóa local không ảnh hưởng dữ liệu trên Google Sheets.</span>
     </div>
