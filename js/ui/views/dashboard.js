@@ -1,13 +1,20 @@
 import {
   computeBudgetProgress,
-  computeDebtSummary,
+  computeCategoryBreakdown,
   computeMonthlySummary,
+  computeSixMonthSeries,
   computeTotalBalance,
   computeWalletBalance,
+  computeYearlyCategoryBreakdown,
+  computeYearlySeries,
+  computeYearlySummary,
 } from '../../domain/calculations.js';
+import { renderBarChartSvg, renderDonutChartSvg } from '../../domain/charts.js';
 import { escapeHtml, formatMonthLabel, formatMoney, formatShortDate } from '../../utils/format.js';
 import { ICONS } from '../icons.js';
-import { openTransactionModal } from '../modals/transactionModal.js';
+import { store } from '../store.js';
+
+let homePeriod = 'month'; // 'month' | 'year'
 
 const HIDDEN_WALLETS_KEY = 'expense_hidden_wallet_ids';
 
@@ -91,14 +98,11 @@ function openWalletVisibilityModal(activeWallets, onDone) {
 }
 
 export function renderDashboard(container, state, { onNavigate }) {
-  const { wallets, categories, transactions, debts, budgets, monthKey, privacyHidden } = state;
+  const { wallets, categories, transactions, budgets, monthKey, reportType, privacyHidden } = state;
   const activeWallets = wallets.filter((w) => !w.is_archived);
-  const catMap = new Map(categories.map((c) => [c.id, c]));
-  const walletMap = new Map(wallets.map((w) => [w.id, w]));
 
   const totalBalance = computeTotalBalance(wallets, transactions);
   const summary = computeMonthlySummary(transactions, monthKey);
-  const debtSummary = computeDebtSummary(debts, transactions);
 
   // Ngân sách tổng tháng (nếu có)
   const overallBudget = budgets.find(
@@ -106,7 +110,18 @@ export function renderDashboard(container, state, { onNavigate }) {
   );
   const budgetInfo = overallBudget ? computeBudgetProgress(overallBudget, transactions, monthKey) : null;
 
-  const recent = transactions.slice(0, 6);
+  const isYear = homePeriod === 'year';
+  const yearStr = monthKey.slice(0, 4);
+  const reportSummary = isYear
+    ? computeYearlySummary(transactions, yearStr)
+    : summary;
+  const breakdown = isYear
+    ? computeYearlyCategoryBreakdown(transactions, categories, yearStr, reportType)
+    : computeCategoryBreakdown(transactions, categories, monthKey, reportType);
+  const series = isYear
+    ? computeYearlySeries(transactions, yearStr)
+    : computeSixMonthSeries(transactions, monthKey);
+
   const hiddenWalletIds = getHiddenWalletIds();
   const visibleWallets = activeWallets.filter((w) => !hiddenWalletIds.has(w.id));
   const hiddenCount = activeWallets.length - visibleWallets.length;
@@ -149,87 +164,94 @@ export function renderDashboard(container, state, { onNavigate }) {
       `}
     </div>
 
-    <div class="desktop-grid-2">
-      <div class="col" style="gap:14px;">
-        <div class="card">
-          <div class="row-between" style="margin-bottom:12px;">
-            <h3 class="card-title">${formatMonthLabel(monthKey)}</h3>
-            <button type="button" class="subtle" data-nav="reports" style="color:var(--accent);font-weight:600;">Xem báo cáo →</button>
-          </div>
-          <div class="grid-2">
-            <div style="background:var(--accent-dim);padding:12px;border-radius:12px;">
-              <div class="subtle">Tổng thu</div>
-              <div class="money text-green" style="font-size:17px;font-weight:800;margin-top:2px;">
-                ${formatMoney(summary.income, { hidden: privacyHidden })}
-              </div>
-            </div>
-            <div style="background:var(--danger-dim);padding:12px;border-radius:12px;">
-              <div class="subtle">Tổng chi</div>
-              <div class="money text-red" style="font-size:17px;font-weight:800;margin-top:2px;">
-                ${formatMoney(summary.expense, { hidden: privacyHidden })}
-              </div>
-            </div>
-          </div>
-          <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
-            <span class="subtle">Còn lại trong tháng</span>
-            <strong class="money ${summary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(summary.net, { hidden: privacyHidden, sign: true })}</strong>
-          </div>
-
-          ${budgetInfo ? `
-            <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
-              <div class="row-between" style="margin-bottom:6px;">
-                <span class="subtle">Ngân sách tháng</span>
-                <span class="subtle ${budgetInfo.state === 'exceeded' ? 'text-red' : budgetInfo.state === 'warning' ? 'text-amber' : ''}">
-                  ${Math.round(budgetInfo.percent)}% (${formatMoney(budgetInfo.limit, { hidden: privacyHidden })})
-                </span>
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill ${budgetInfo.state}" style="width:${Math.min(100, budgetInfo.percent)}%;"></div>
-              </div>
-            </div>
-          ` : `
-            <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
-              <span class="subtle">Chưa đặt ngân sách tháng này</span>
-              <button type="button" class="btn btn-secondary btn-sm" data-nav="budgets">Đặt ngay</button>
-            </div>
-          `}
+    <div class="card">
+      <div class="row-between" style="margin-bottom:12px;">
+        <h3 class="card-title">${isYear ? `Năm ${yearStr}` : formatMonthLabel(monthKey)}</h3>
+        <div class="tabs" style="width:170px;">
+          <button type="button" class="tab-btn ${!isYear ? 'active income' : ''}" data-home-period="month" style="padding:5px 8px;font-size:12px;">Tháng</button>
+          <button type="button" class="tab-btn ${isYear ? 'active income' : ''}" data-home-period="year" style="padding:5px 8px;font-size:12px;">Năm</button>
         </div>
+      </div>
+      <div class="grid-2">
+        <div style="background:var(--accent-dim);padding:12px;border-radius:12px;">
+          <div class="subtle">Tổng thu</div>
+          <div class="money text-green" style="font-size:17px;font-weight:800;margin-top:2px;">
+            ${formatMoney(reportSummary.income, { hidden: privacyHidden })}
+          </div>
+        </div>
+        <div style="background:var(--danger-dim);padding:12px;border-radius:12px;">
+          <div class="subtle">Tổng chi</div>
+          <div class="money text-red" style="font-size:17px;font-weight:800;margin-top:2px;">
+            ${formatMoney(reportSummary.expense, { hidden: privacyHidden })}
+          </div>
+        </div>
+      </div>
+      <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+        <span class="subtle">${isYear ? 'Tiết kiệm năm' : 'Còn lại trong tháng'}</span>
+        <strong class="money ${reportSummary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(reportSummary.net, { hidden: privacyHidden, sign: true })}</strong>
+      </div>
 
-        <div class="card">
-          <div class="row-between" style="margin-bottom:10px;">
-            <h3 class="card-title">Sổ nợ (Cho vay / Đi vay)</h3>
-            <button type="button" class="subtle" data-nav="debts" style="color:var(--debt);font-weight:600;">Chi tiết →</button>
+      ${!isYear && budgetInfo ? `
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+          <div class="row-between" style="margin-bottom:6px;">
+            <span class="subtle">Ngân sách tháng</span>
+            <span class="subtle ${budgetInfo.state === 'exceeded' ? 'text-red' : budgetInfo.state === 'warning' ? 'text-amber' : ''}">
+              ${Math.round(budgetInfo.percent)}% (${formatMoney(budgetInfo.limit, { hidden: privacyHidden })})
+            </span>
           </div>
-          <div class="grid-2">
-            <div>
-              <div class="subtle">Đang cho vay</div>
-              <div class="money text-green" style="font-size:15.5px;font-weight:750;">${formatMoney(debtSummary.totalLendRemaining, { hidden: privacyHidden })}</div>
-            </div>
-            <div>
-              <div class="subtle">Đang đi vay</div>
-              <div class="money text-debt" style="font-size:15.5px;font-weight:750;">${formatMoney(debtSummary.totalBorrowRemaining, { hidden: privacyHidden })}</div>
-            </div>
+          <div class="progress-track">
+            <div class="progress-fill ${budgetInfo.state}" style="width:${Math.min(100, budgetInfo.percent)}%;"></div>
           </div>
-          ${debtSummary.overdueCount > 0 ? `
-            <div class="badge badge-err" style="margin-top:10px;">${debtSummary.overdueCount} khoản nợ đã quá hạn</div>
-          ` : ''}
+        </div>
+      ` : !isYear ? `
+        <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+          <span class="subtle">Chưa đặt ngân sách tháng này</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-nav="budgets">Đặt ngay</button>
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="desktop-grid-2">
+      <div class="card">
+        <div class="row-between" style="margin-bottom:12px;">
+          <h3 class="card-title">Cơ cấu theo danh mục</h3>
+          <div class="tabs" style="width:140px;">
+            <button type="button" class="tab-btn ${reportType === 'expense' ? 'active expense' : ''}" data-rtype="expense" style="padding:5px 8px;font-size:12px;">Chi</button>
+            <button type="button" class="tab-btn ${reportType === 'income' ? 'active income' : ''}" data-rtype="income" style="padding:5px 8px;font-size:12px;">Thu</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          ${renderDonutChartSvg(breakdown.items, breakdown.total, {
+            hidden: privacyHidden,
+            centerLabel: reportType === 'expense' ? 'Tổng chi' : 'Tổng thu',
+          })}
+          <div class="chart-legend">
+            ${breakdown.items.length === 0 ? `<div class="empty-state" style="padding:8px;">Không có dữ liệu ${isYear ? 'năm' : 'tháng'} này.</div>` : breakdown.items.map((item) => `
+              <div class="legend-row">
+                <div class="row" style="min-width:0;">
+                  <span class="legend-dot" style="background:${escapeHtml(item.color)};"></span>
+                  <span class="truncate">${escapeHtml(item.icon)} ${escapeHtml(item.name)}</span>
+                </div>
+                <div class="row" style="gap:8px;white-space:nowrap;">
+                  <span class="subtle">${item.percent.toFixed(1)}%</span>
+                  <strong class="money">${formatMoney(item.amount, { hidden: privacyHidden })}</strong>
+                </div>
+              </div>
+            `).join('')}
+          </div>
         </div>
       </div>
 
       <div class="card">
-        <div class="row-between" style="margin-bottom:8px;">
-          <h3 class="card-title">Giao dịch gần đây</h3>
-          <button type="button" class="subtle" data-nav="transactions" style="color:var(--accent);font-weight:600;">Tất cả →</button>
+        <div class="row-between" style="margin-bottom:10px;">
+          <h3 class="card-title">${isYear ? `Thu vs Chi 12 tháng (${yearStr})` : 'Thu vs Chi (6 tháng)'}</h3>
+          <button type="button" class="subtle" data-nav="reports" style="color:var(--accent);font-weight:600;">Chi tiết →</button>
         </div>
-        ${recent.length === 0 ? `
-          <div class="empty-state">
-            Chưa có giao dịch nào.<br/>Bấm nút <strong>+</strong> để thêm chi tiêu đầu tiên!
-          </div>
-        ` : `
-          <div class="list-group">
-            ${recent.map((tx) => renderTxMiniRow(tx, catMap, walletMap, privacyHidden)).join('')}
-          </div>
-        `}
+        <div class="row" style="font-size:12px;margin-bottom:8px;">
+          <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--accent);"></span>Thu</span>
+          <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--danger);"></span>Chi</span>
+        </div>
+        ${renderBarChartSvg(series, { hidden: privacyHidden })}
       </div>
     </div>
   `;
@@ -244,20 +266,25 @@ export function renderDashboard(container, state, { onNavigate }) {
     });
   });
 
+  container.querySelectorAll('[data-home-period]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      homePeriod = btn.dataset.homePeriod;
+      renderDashboard(container, store.state, { onNavigate });
+    });
+  });
+
+  container.querySelectorAll('[data-rtype]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.patch({ reportType: btn.dataset.rtype });
+    });
+  });
+
   container.querySelectorAll('[data-nav]').forEach((el) => {
     el.addEventListener('click', () => onNavigate(el.dataset.nav));
   });
 
   container.querySelectorAll('[data-wallet-id]').forEach((el) => {
     el.addEventListener('click', () => onNavigate('transactions', { walletId: el.dataset.walletId }));
-  });
-
-  container.querySelectorAll('[data-tx-id]').forEach((el) => {
-    el.addEventListener('click', () => {
-      const tx = transactions.find((t) => t.id === el.dataset.txId);
-      if (tx && !tx.debt_id) openTransactionModal({ tx });
-      else if (tx?.debt_id) onNavigate('debts');
-    });
   });
 }
 
