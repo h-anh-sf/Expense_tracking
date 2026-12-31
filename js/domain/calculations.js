@@ -66,6 +66,26 @@ export function computeMonthlySummary(transactions, monthKey) {
   };
 }
 
+/**
+ * Tính tiền dư (Thu - Chi) tích lũy của tất cả các tháng TRƯỚC monthKey.
+ * Không ảnh hưởng số dư ví thật và không nhân đôi trong Báo cáo năm.
+ */
+export function computeCarryOverBalance(transactions, monthKey) {
+  let incomeBefore = 0;
+  let expenseBefore = 0;
+
+  for (const tx of transactions) {
+    if (tx.deleted_at) continue;
+    const txMonth = toMonthKey(tx.occurred_at);
+    if (txMonth >= monthKey) continue;
+    const amt = Math.round(Number(tx.amount) || 0);
+    if (tx.type === 'income') incomeBefore += amt;
+    else if (tx.type === 'expense') expenseBefore += amt;
+  }
+
+  return Math.max(0, incomeBefore - expenseBefore);
+}
+
 export function computeCategoryBreakdown(transactions, categories, monthKey, type = 'expense') {
   const catMap = new Map(categories.map((c) => [c.id, c]));
   const totals = new Map();

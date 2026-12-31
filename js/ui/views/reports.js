@@ -1,4 +1,5 @@
 import {
+  computeCarryOverBalance,
   computeCategoryBreakdown,
   computeMonthlySummary,
   computeSixMonthSeries,
@@ -24,9 +25,16 @@ export function renderReports(container, state) {
     : transactions;
 
   const isYear = reportPeriod === 'year';
-  const summary = isYear
+  const carryOverEnabled = localStorage.getItem('expense_carry_over_enabled') !== '0';
+  const carryOver = (!isYear && carryOverEnabled) ? computeCarryOverBalance(filteredTx, monthKey) : 0;
+  const rawSummary = isYear
     ? computeYearlySummary(filteredTx, selectedYear)
     : computeMonthlySummary(filteredTx, monthKey);
+  const summary = {
+    income: rawSummary.income + carryOver,
+    expense: rawSummary.expense,
+    net: (rawSummary.income + carryOver) - rawSummary.expense,
+  };
   const prevSummary = isYear
     ? computeYearlySummary(filteredTx, String(Number(selectedYear) - 1))
     : computeMonthlySummary(filteredTx, shiftMonthKey(monthKey, -1));
@@ -70,6 +78,7 @@ export function renderReports(container, state) {
         <div>
           <div class="subtle">Thu nhập</div>
           <div class="money text-green" style="font-size:19px;font-weight:800;">${formatMoney(summary.income, { hidden: privacyHidden })}</div>
+          ${carryOver > 0 && !privacyHidden ? `<div class="subtle" style="margin-top:2px;">Gồm dư tháng trước: +${formatMoney(carryOver)}</div>` : ''}
         </div>
         <div>
           <div class="subtle">Chi tiêu</div>

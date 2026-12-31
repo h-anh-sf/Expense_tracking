@@ -1,5 +1,6 @@
 import {
   computeBudgetProgress,
+  computeCarryOverBalance,
   computeCategoryBreakdown,
   computeMonthlySummary,
   computeSixMonthSeries,
@@ -112,9 +113,16 @@ export function renderDashboard(container, state, { onNavigate }) {
 
   const isYear = homePeriod === 'year';
   const yearStr = monthKey.slice(0, 4);
-  const reportSummary = isYear
+  const carryOverEnabled = localStorage.getItem('expense_carry_over_enabled') !== '0';
+  const carryOver = (!isYear && carryOverEnabled) ? computeCarryOverBalance(transactions, monthKey) : 0;
+  const rawSummary = isYear
     ? computeYearlySummary(transactions, yearStr)
     : summary;
+  const reportSummary = {
+    income: rawSummary.income + carryOver,
+    expense: rawSummary.expense,
+    net: (rawSummary.income + carryOver) - rawSummary.expense,
+  };
   const breakdown = isYear
     ? computeYearlyCategoryBreakdown(transactions, categories, yearStr, reportType)
     : computeCategoryBreakdown(transactions, categories, monthKey, reportType);
@@ -178,6 +186,7 @@ export function renderDashboard(container, state, { onNavigate }) {
           <div class="money text-green" style="font-size:17px;font-weight:800;margin-top:2px;">
             ${formatMoney(reportSummary.income, { hidden: privacyHidden })}
           </div>
+          ${carryOver > 0 && !privacyHidden ? `<div class="subtle" style="font-size:11px;margin-top:2px;">Gồm dư tháng trước: +${formatMoney(carryOver)}</div>` : ''}
         </div>
         <div style="background:var(--danger-dim);padding:12px;border-radius:12px;">
           <div class="subtle">Tổng chi</div>

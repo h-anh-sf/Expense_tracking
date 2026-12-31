@@ -1,4 +1,4 @@
-const CACHE_NAME = 'expense-tracking-v14';
+const CACHE_NAME = 'expense-tracking-v15';
 const APP_SHELL = [
   './',
   './index.html',
