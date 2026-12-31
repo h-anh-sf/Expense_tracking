@@ -11,6 +11,7 @@ import { ICONS } from '../icons.js';
 import { store } from '../store.js';
 import { showToast } from '../toast.js';
 import { openCategoryPickerModal } from '../views/categories.js';
+import { getPrimaryWalletId } from '../views/wallets.js';
 
 export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
   const { wallets, categories } = store.state;
@@ -22,9 +23,13 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
 
   const isEdit = Boolean(tx);
   const initialType = isEdit ? (tx.type.startsWith('debt_') ? 'expense' : tx.type) : mode;
+  const primaryWalletId = getPrimaryWalletId();
+  const hasPrimary = primaryWalletId && activeWallets.some((w) => w.id === primaryWalletId);
   const preferredWalletId = (!isEdit && store.state.route === 'transactions' && store.state.txFilter?.walletId && activeWallets.some((w) => w.id === store.state.txFilter.walletId))
     ? store.state.txFilter.walletId
-    : activeWallets[0].id;
+    : hasPrimary
+      ? primaryWalletId
+      : activeWallets[0].id;
 
   const state = {
     type: initialType, // expense | income | transfer | debt
@@ -38,6 +43,10 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
     personName: '',
     phone: '',
     dueDate: '',
+    splitEnabled: false,
+    myShareExpr: '',
+    splitPerson: '',
+    splitDueDate: '',
   };
 
   if (!state.categoryId && (state.type === 'expense' || state.type === 'income')) {
@@ -185,6 +194,37 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
           <input class="input" type="text" data-field="note" placeholder="Thêm ghi chú (được mã hóa E2EE khi sync)" value="${escapeHtml(state.note)}" />
         </div>
 
+        ${!isEdit && state.type === 'expense' ? `
+          <div class="card" style="padding:12px;background:var(--surface-2);flex-shrink:0;">
+            <label class="row" style="cursor:pointer;justify-content:space-between;">
+              <span style="font-size:13.5px;font-weight:650;">Chia tiền / Trả hộ bạn bè</span>
+              <input type="checkbox" data-action="toggle-split" ${state.splitEnabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--debt);" />
+            </label>
+            ${state.splitEnabled ? `
+              <div class="col" style="gap:10px;margin-top:10px;">
+                <div class="field">
+                  <label>Phần của bạn (VND)</label>
+                  <input id="tx-my-share-input" class="input money" type="text" inputmode="numeric" placeholder="VD: 250.000" value="${escapeHtml(state.myShareExpr)}" />
+                </div>
+                <div class="row-between subtle">
+                  <span>Phần trả hộ (tự tạo Cho vay):</span>
+                  <strong class="money text-debt" id="tx-split-preview">${formatMoney(Math.max(0, currentAmount - evaluateSimpleExpression(state.myShareExpr)))}</strong>
+                </div>
+                <div class="grid-2">
+                  <div class="field">
+                    <label>Người / nhóm trả hộ *</label>
+                    <input class="input" type="text" data-field="splitPerson" placeholder="VD: Nhóm ăn tối" value="${escapeHtml(state.splitPerson)}" />
+                  </div>
+                  <div class="field">
+                    <label>Hạn trả (tùy chọn)</label>
+                    <input class="input" type="date" data-field="splitDueDate" value="${escapeHtml(state.splitDueDate)}" />
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
         <button type="button" class="btn btn-primary btn-save-tx" style="width:100%;height:54px;min-height:54px;flex-shrink:0;font-size:16px;" data-action="save">
           ${isEdit ? 'Cập nhật giao dịch' : 'Lưu giao dịch'}
         </button>
@@ -199,6 +239,14 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
 
     const amountInput = backdrop.querySelector('#tx-amount-input');
     const amountPreview = backdrop.querySelector('#tx-amount-preview');
+    const splitPreviewEl = backdrop.querySelector('#tx-split-preview');
+    const updateSplitPreview = () => {
+      if (!splitPreviewEl) return;
+      const total = evaluateSimpleExpression(state.expr);
+      const mine = evaluateSimpleExpression(state.myShareExpr);
+      splitPreviewEl.textContent = formatMoney(Math.max(0, total - mine));
+    };
+
     amountInput.addEventListener('input', () => {
       const formatted = formatAmountInput(amountInput.value);
       state.expr = formatted;
@@ -206,6 +254,23 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
         amountInput.value = formatted;
       }
       amountPreview.textContent = formatMoney(evaluateSimpleExpression(state.expr));
+      updateSplitPreview();
+    });
+
+    const toggleSplitEl = backdrop.querySelector('[data-action="toggle-split"]');
+    toggleSplitEl?.addEventListener('change', () => {
+      state.splitEnabled = toggleSplitEl.checked;
+      render();
+    });
+
+    const myShareInput = backdrop.querySelector('#tx-my-share-input');
+    myShareInput?.addEventListener('input', () => {
+      const formatted = formatAmountInput(myShareInput.value);
+      state.myShareExpr = formatted;
+      if (myShareInput.value !== formatted) {
+        myShareInput.value = formatted;
+      }
+      updateSplitPreview();
     });
 
     backdrop.querySelectorAll('[data-type]').forEach((btn) => {
@@ -279,6 +344,45 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
         return;
       }
 
+      if (state.type === 'expense' && !isEdit && state.splitEnabled) {
+        const myShare = evaluateSimpleExpression(state.myShareExpr);
+        if (myShare >= amount) {
+          showToast('Phần của bạn phải nhỏ hơn tổng hóa đơn để tạo khoản trả hộ');
+          return;
+        }
+        const splitAmount = amount - myShare;
+        const person = state.splitPerson.trim();
+        if (!person) {
+          showToast('Vui lòng nhập tên người / nhóm trả hộ');
+          return;
+        }
+        if (myShare > 0) {
+          await transactionsRepo.save({
+            wallet_id: state.walletId,
+            to_wallet_id: '',
+            category_id: state.categoryId,
+            type: 'expense',
+            amount: myShare,
+            note: state.note.trim() || `Phần của mình (${person})`,
+            occurred_at: occurredAt,
+          });
+        }
+        await debtsRepo.createWithTransaction({
+          type: 'lend',
+          person_name: person,
+          phone: '',
+          wallet_id: state.walletId,
+          principal_amount: splitAmount,
+          note: state.note.trim() || `Trả hộ: ${person}`,
+          started_at: occurredAt,
+          due_date: state.splitDueDate,
+        });
+        await store.reloadData();
+        showToast(`Đã lưu chi tiêu ${formatMoney(myShare)} & cho vay ${formatMoney(splitAmount)}`);
+        close();
+        return;
+      }
+
       await transactionsRepo.save({
         ...(isEdit ? tx : {}),
         wallet_id: state.walletId,
@@ -305,7 +409,46 @@ export function openTransactionModal({ mode = 'expense', tx = null } = {}) {
         actionLabel: 'Hoàn tác',
         duration: 4500,
         onAction: async () => {
-          await transactionsRepo.save({ ...snapshot, deleted_at: '' });
+          if (state.type === 'expense' && !isEdit && state.splitEnabled) {
+        const myShare = evaluateSimpleExpression(state.myShareExpr);
+        if (myShare >= amount) {
+          showToast('Phần của bạn phải nhỏ hơn tổng hóa đơn để tạo khoản trả hộ');
+          return;
+        }
+        const splitAmount = amount - myShare;
+        const person = state.splitPerson.trim();
+        if (!person) {
+          showToast('Vui lòng nhập tên người / nhóm trả hộ');
+          return;
+        }
+        if (myShare > 0) {
+          await transactionsRepo.save({
+            wallet_id: state.walletId,
+            to_wallet_id: '',
+            category_id: state.categoryId,
+            type: 'expense',
+            amount: myShare,
+            note: state.note.trim() || `Phần của mình (${person})`,
+            occurred_at: occurredAt,
+          });
+        }
+        await debtsRepo.createWithTransaction({
+          type: 'lend',
+          person_name: person,
+          phone: '',
+          wallet_id: state.walletId,
+          principal_amount: splitAmount,
+          note: state.note.trim() || `Trả hộ: ${person}`,
+          started_at: occurredAt,
+          due_date: state.splitDueDate,
+        });
+        await store.reloadData();
+        showToast(`Đã lưu chi tiêu ${formatMoney(myShare)} & cho vay ${formatMoney(splitAmount)}`);
+        close();
+        return;
+      }
+
+      await transactionsRepo.save({ ...snapshot, deleted_at: '' });
           await store.reloadData();
         },
       });

@@ -6,30 +6,52 @@ import { ICONS } from '../icons.js';
 import { store } from '../store.js';
 import { showToast } from '../toast.js';
 
+const PRIMARY_WALLET_KEY = 'expense_primary_wallet_id';
+
+export function getPrimaryWalletId() {
+  return localStorage.getItem(PRIMARY_WALLET_KEY) || '';
+}
+
+export function setPrimaryWalletId(id) {
+  if (id) localStorage.setItem(PRIMARY_WALLET_KEY, id);
+  else localStorage.removeItem(PRIMARY_WALLET_KEY);
+}
+
 export function renderWallets(container, state) {
   const { wallets, transactions, privacyHidden } = state;
+  const primaryId = getPrimaryWalletId();
+  const sortedWallets = [...wallets].sort((a, b) => {
+    if (a.id === primaryId) return -1;
+    if (b.id === primaryId) return 1;
+    return 0;
+  });
 
   container.innerHTML = `
     <div class="row-between">
-      <div class="subtle">Số dư mỗi ví được tự động tính từ số dư ban đầu + toàn bộ giao dịch.</div>
+      <div class="subtle">Ví chính sẽ được chọn mặc định khi thêm giao dịch mới.</div>
       <button type="button" class="btn btn-primary btn-sm" data-action="add-wallet">+ Thêm ví</button>
     </div>
 
     <div class="col" style="gap:10px;">
-      ${wallets.map((w) => {
+      ${sortedWallets.map((w) => {
         const bal = computeWalletBalance(w, transactions);
         const typeLabel = WALLET_TYPES.find((t) => t.value === w.type)?.label || w.type;
+        const isPrimary = w.id === primaryId;
         return `
           <div class="card row-between">
             <div class="row" style="min-width:0;">
               <span class="tx-icon" style="background:${escapeHtml(w.color)}22;">${escapeHtml(w.icon)}</span>
               <div class="col" style="gap:2px;min-width:0;">
-                <strong class="truncate">${escapeHtml(w.name)}</strong>
+                <div class="row" style="gap:6px;">
+                  <strong class="truncate">${escapeHtml(w.name)}</strong>
+                  ${isPrimary ? `<span class="badge badge-ok" style="padding:2px 7px;font-size:10.5px;">Ví chính</span>` : ''}
+                </div>
                 <span class="subtle">${escapeHtml(typeLabel)} ${w.is_archived ? '· Đã ẩn' : ''}</span>
               </div>
             </div>
-            <div class="row">
+            <div class="row" style="gap:6px;flex-shrink:0;">
               <strong class="money">${formatMoney(bal, { hidden: privacyHidden })}</strong>
+              ${!isPrimary && !w.is_archived ? `<button type="button" class="btn btn-secondary btn-sm" data-set-primary="${escapeHtml(w.id)}">Đặt chính</button>` : ''}
               <button type="button" class="btn btn-secondary btn-sm" data-edit-wallet="${escapeHtml(w.id)}">Sửa</button>
             </div>
           </div>
@@ -39,6 +61,13 @@ export function renderWallets(container, state) {
   `;
 
   container.querySelector('[data-action="add-wallet"]').addEventListener('click', () => openWalletModal(null));
+  container.querySelectorAll('[data-set-primary]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPrimaryWalletId(btn.dataset.setPrimary);
+      showToast('Đã đặt làm ví chính');
+      renderWallets(container, store.state);
+    });
+  });
   container.querySelectorAll('[data-edit-wallet]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const w = wallets.find((x) => x.id === btn.dataset.editWallet);
