@@ -1,6 +1,4 @@
 import {
-  computeBudgetProgress,
-  computeCarryOverBalance,
   computeCategoryBreakdown,
   computeMonthlySummary,
   computeSixMonthSeries,
@@ -11,11 +9,14 @@ import {
   computeYearlySummary,
 } from '../../domain/calculations.js';
 import { renderBarChartSvg, renderDonutChartSvg } from '../../domain/charts.js';
-import { escapeHtml, formatMonthLabel, formatMoney, formatShortDate } from '../../utils/format.js';
+import { escapeHtml, formatMonthLabel, formatMoney, formatShortDate, shiftMonthKey } from '../../utils/format.js';
 import { ICONS } from '../icons.js';
 import { store } from '../store.js';
+import { getPrimaryWalletId } from './wallets.js';
 
 let homePeriod = 'month'; // 'month' | 'year'
+let homeSelectedYear = String(new Date().getFullYear());
+let homeSelectedWalletId = ''; // '' = tất cả ví
 
 const HIDDEN_WALLETS_KEY = 'expense_hidden_wallet_ids';
 
@@ -99,36 +100,44 @@ function openWalletVisibilityModal(activeWallets, onDone) {
 }
 
 export function renderDashboard(container, state, { onNavigate }) {
-  const { wallets, categories, transactions, budgets, monthKey, reportType, privacyHidden } = state;
-  const activeWallets = wallets.filter((w) => !w.is_archived);
+  const { wallets, categories, transactions, monthKey, reportType, privacyHidden } = state;
+  const primaryId = getPrimaryWalletId();
+
+  // Ví chính luôn nằm đầu tiên
+  const activeWallets = wallets
+    .filter((w) => !w.is_archived)
+    .sort((a, b) => {
+      if (a.id === primaryId) return -1;
+      if (b.id === primaryId) return 1;
+      return 0;
+    });
 
   const totalBalance = computeTotalBalance(wallets, transactions);
-  const summary = computeMonthlySummary(transactions, monthKey);
 
-  // Ngân sách tổng tháng (nếu có)
-  const overallBudget = budgets.find(
-    (b) => !b.category_id && !b.wallet_id && (b.month === monthKey || b.month === 'ALL')
-  );
-  const budgetInfo = overallBudget ? computeBudgetProgress(overallBudget, transactions, monthKey) : null;
+  // Lọc báo cáo theo ví nếu người dùng chọn 1 ví cụ thể
+  const filteredTx = homeSelectedWalletId
+    ? transactions.filter((t) => t.wallet_id === homeSelectedWalletId)
+    : transactions;
 
   const isYear = homePeriod === 'year';
-  const yearStr = monthKey.slice(0, 4);
-  const carryOverEnabled = localStorage.getItem('expense_carry_over_enabled') !== '0';
-  const carryOver = (!isYear && carryOverEnabled) ? computeCarryOverBalance(transactions, monthKey) : 0;
-  const rawSummary = isYear
-    ? computeYearlySummary(transactions, yearStr)
-    : summary;
-  const reportSummary = {
-    income: rawSummary.income + carryOver,
-    expense: rawSummary.expense,
-    net: (rawSummary.income + carryOver) - rawSummary.expense,
-  };
+  const summary = isYear
+    ? computeYearlySummary(filteredTx, homeSelectedYear)
+    : computeMonthlySummary(filteredTx, monthKey);
+  const prevSummary = isYear
+    ? computeYearlySummary(filteredTx, String(Number(homeSelectedYear) - 1))
+    : computeMonthlySummary(filteredTx, shiftMonthKey(monthKey, -1));
   const breakdown = isYear
-    ? computeYearlyCategoryBreakdown(transactions, categories, yearStr, reportType)
-    : computeCategoryBreakdown(transactions, categories, monthKey, reportType);
+    ? computeYearlyCategoryBreakdown(filteredTx, categories, homeSelectedYear, reportType)
+    : computeCategoryBreakdown(filteredTx, categories, monthKey, reportType);
   const series = isYear
-    ? computeYearlySeries(transactions, yearStr)
-    : computeSixMonthSeries(transactions, monthKey);
+    ? computeYearlySeries(filteredTx, homeSelectedYear)
+    : computeSixMonthSeries(filteredTx, monthKey);
+
+  const expDiff = summary.expense - prevSummary.expense;
+  const expDiffPct = prevSummary.expense > 0 ? Math.round((expDiff / prevSummary.expense) * 100) : null;
+  const periodLabel = isYear ? `Năm ${homeSelectedYear}` : formatMonthLabel(monthKey);
+  const prevLabel = isYear ? 'năm trước' : 'tháng trước';
+  const selectedWallet = homeSelectedWalletId ? wallets.find((w) => w.id === homeSelectedWalletId) : null;
 
   const hiddenWalletIds = getHiddenWalletIds();
   const visibleWallets = activeWallets.filter((w) => !hiddenWalletIds.has(w.id));
@@ -154,13 +163,17 @@ export function renderDashboard(container, state, { onNavigate }) {
       <div class="wallet-strip">
         ${visibleWallets.map((w) => {
           const bal = computeWalletBalance(w, transactions);
+          const isPrimary = w.id === primaryId;
           return `
-            <button type="button" class="wallet-pill" data-wallet-id="${escapeHtml(w.id)}">
-              <div class="row">
+            <button type="button" class="wallet-pill ${isPrimary ? 'active' : ''}" data-wallet-id="${escapeHtml(w.id)}">
+              <div class="row" style="min-width:0;">
                 <span class="wallet-icon-dot" style="background:${escapeHtml(w.color)}22;">${escapeHtml(w.icon)}</span>
                 <span class="truncate" style="font-size:13px;font-weight:650;">${escapeHtml(w.name)}</span>
               </div>
-              <div class="money" style="font-size:15px;font-weight:750;">${formatMoney(bal, { hidden: privacyHidden })}</div>
+              <div class="row-between" style="width:100%;">
+                <div class="money" style="font-size:15px;font-weight:750;">${formatMoney(bal, { hidden: privacyHidden })}</div>
+                ${isPrimary ? `<span class="badge badge-ok" style="padding:1px 6px;font-size:9.5px;">Chính</span>` : ''}
+              </div>
             </button>
           `;
         }).join('')}
@@ -172,52 +185,49 @@ export function renderDashboard(container, state, { onNavigate }) {
       `}
     </div>
 
-    <div class="card">
-      <div class="row-between" style="margin-bottom:12px;">
-        <h3 class="card-title">${isYear ? `Năm ${yearStr}` : formatMonthLabel(monthKey)}</h3>
-        <div class="tabs" style="width:170px;">
-          <button type="button" class="tab-btn ${!isYear ? 'active income' : ''}" data-home-period="month" style="padding:5px 8px;font-size:12px;">Tháng</button>
-          <button type="button" class="tab-btn ${isYear ? 'active income' : ''}" data-home-period="year" style="padding:5px 8px;font-size:12px;">Năm</button>
-        </div>
+    <div class="tabs">
+      <button type="button" class="tab-btn ${!isYear ? 'active income' : ''}" data-home-period="month">Theo tháng</button>
+      <button type="button" class="tab-btn ${isYear ? 'active income' : ''}" data-home-period="year">Hằng năm</button>
+    </div>
+
+    <div class="grid-2">
+      <div class="month-bar">
+        <button type="button" class="icon-btn" data-step="-1">${ICONS.chevronLeft}</button>
+        <strong>${periodLabel}</strong>
+        <button type="button" class="icon-btn" data-step="1">${ICONS.chevronRight}</button>
       </div>
+      <select class="select" data-action="filter-wallet" aria-label="Lọc báo cáo theo ví">
+        <option value="" ${!homeSelectedWalletId ? 'selected' : ''}>Tất cả ví</option>
+        ${activeWallets.map((w) => `<option value="${escapeHtml(w.id)}" ${w.id === homeSelectedWalletId ? 'selected' : ''}>${escapeHtml(w.icon)} ${escapeHtml(w.name)}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="subtle" style="padding:0 4px;">
+      * Báo cáo ${selectedWallet ? `cho ví <strong>${escapeHtml(selectedWallet.name)}</strong> ` : ''}chỉ tính Thu / Chi thông thường (không gồm Sổ nợ & Chuyển ví).
+    </div>
+
+    <div class="card">
       <div class="grid-2">
         <div style="background:var(--accent-dim);padding:12px;border-radius:12px;">
           <div class="subtle">Tổng thu</div>
-          <div class="money text-green" style="font-size:17px;font-weight:800;margin-top:2px;">
-            ${formatMoney(reportSummary.income, { hidden: privacyHidden })}
+          <div class="money text-green" style="font-size:18px;font-weight:800;margin-top:2px;">
+            ${formatMoney(summary.income, { hidden: privacyHidden })}
           </div>
-          ${carryOver > 0 && !privacyHidden ? `<div class="subtle" style="font-size:11px;margin-top:2px;">Gồm dư tháng trước: +${formatMoney(carryOver)}</div>` : ''}
         </div>
         <div style="background:var(--danger-dim);padding:12px;border-radius:12px;">
           <div class="subtle">Tổng chi</div>
-          <div class="money text-red" style="font-size:17px;font-weight:800;margin-top:2px;">
-            ${formatMoney(reportSummary.expense, { hidden: privacyHidden })}
+          <div class="money text-red" style="font-size:18px;font-weight:800;margin-top:2px;">
+            ${formatMoney(summary.expense, { hidden: privacyHidden })}
           </div>
+          ${expDiffPct !== null && !privacyHidden ? `
+            <div class="subtle" style="margin-top:2px;font-size:11px;">${expDiff > 0 ? `Tăng ${expDiffPct}%` : expDiff < 0 ? `Giảm ${Math.abs(expDiffPct)}%` : 'Bằng'} ${prevLabel}</div>
+          ` : ''}
         </div>
       </div>
       <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
         <span class="subtle">${isYear ? 'Tiết kiệm năm' : 'Còn lại trong tháng'}</span>
-        <strong class="money ${reportSummary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(reportSummary.net, { hidden: privacyHidden, sign: true })}</strong>
+        <strong class="money ${summary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(summary.net, { hidden: privacyHidden, sign: true })}</strong>
       </div>
-
-      ${!isYear && budgetInfo ? `
-        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
-          <div class="row-between" style="margin-bottom:6px;">
-            <span class="subtle">Ngân sách tháng</span>
-            <span class="subtle ${budgetInfo.state === 'exceeded' ? 'text-red' : budgetInfo.state === 'warning' ? 'text-amber' : ''}">
-              ${Math.round(budgetInfo.percent)}% (${formatMoney(budgetInfo.limit, { hidden: privacyHidden })})
-            </span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill ${budgetInfo.state}" style="width:${Math.min(100, budgetInfo.percent)}%;"></div>
-          </div>
-        </div>
-      ` : !isYear ? `
-        <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
-          <span class="subtle">Chưa đặt ngân sách tháng này</span>
-          <button type="button" class="btn btn-secondary btn-sm" data-nav="budgets">Đặt ngay</button>
-        </div>
-      ` : ''}
     </div>
 
     <div class="desktop-grid-2">
@@ -253,12 +263,11 @@ export function renderDashboard(container, state, { onNavigate }) {
 
       <div class="card">
         <div class="row-between" style="margin-bottom:10px;">
-          <h3 class="card-title">${isYear ? `Thu vs Chi 12 tháng (${yearStr})` : 'Thu vs Chi (6 tháng)'}</h3>
-          <button type="button" class="subtle" data-nav="reports" style="color:var(--accent);font-weight:600;">Chi tiết →</button>
-        </div>
-        <div class="row" style="font-size:12px;margin-bottom:8px;">
-          <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--accent);"></span>Thu</span>
-          <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--danger);"></span>Chi</span>
+          <h3 class="card-title">${isYear ? `Thu vs Chi 12 tháng (${homeSelectedYear})` : 'Thu vs Chi (6 tháng)'}</h3>
+          <div class="row" style="font-size:12px;">
+            <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--accent);"></span>Thu</span>
+            <span class="row" style="gap:4px;"><span class="legend-dot" style="background:var(--danger);"></span>Chi</span>
+          </div>
         </div>
         ${renderBarChartSvg(series, { hidden: privacyHidden })}
       </div>
@@ -278,7 +287,27 @@ export function renderDashboard(container, state, { onNavigate }) {
   container.querySelectorAll('[data-home-period]').forEach((btn) => {
     btn.addEventListener('click', () => {
       homePeriod = btn.dataset.homePeriod;
+      if (homePeriod === 'year') {
+        homeSelectedYear = monthKey.slice(0, 4);
+      }
       renderDashboard(container, store.state, { onNavigate });
+    });
+  });
+
+  container.querySelector('[data-action="filter-wallet"]').addEventListener('change', (e) => {
+    homeSelectedWalletId = e.target.value;
+    renderDashboard(container, store.state, { onNavigate });
+  });
+
+  container.querySelectorAll('[data-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const delta = Number(btn.dataset.step);
+      if (isYear) {
+        homeSelectedYear = String(Number(homeSelectedYear) + delta);
+        renderDashboard(container, store.state, { onNavigate });
+      } else {
+        store.patch({ monthKey: shiftMonthKey(monthKey, delta) });
+      }
     });
   });
 

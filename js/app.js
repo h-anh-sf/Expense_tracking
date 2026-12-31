@@ -6,11 +6,9 @@ import { initAutoLock, showLockScreen } from './ui/lockScreen.js';
 import { openTransactionModal } from './ui/modals/transactionModal.js';
 import { store } from './ui/store.js';
 import { showToast } from './ui/toast.js';
-import { renderBudgets } from './ui/views/budgets.js';
 import { renderCategories } from './ui/views/categories.js';
 import { renderDashboard } from './ui/views/dashboard.js';
 import { renderDebts } from './ui/views/debts.js';
-import { renderReports } from './ui/views/reports.js';
 import { renderSettings } from './ui/views/settings.js';
 import { renderTransactions } from './ui/views/transactions.js';
 import { renderWallets } from './ui/views/wallets.js';
@@ -19,10 +17,8 @@ const ROUTE_TITLES = {
   dashboard: 'Expense tracking',
   transactions: 'Sổ giao dịch',
   debts: 'Sổ nợ',
-  reports: 'Báo cáo & Biểu đồ',
   wallets: 'Quản lý ví',
   categories: 'Danh mục',
-  budgets: 'Ngân sách tháng',
   settings: 'Thêm & Cài đặt',
 };
 
@@ -67,8 +63,6 @@ function renderShell() {
         <button type="button" class="sidebar-nav-btn" data-nav="dashboard">${ICONS.home}<span>Tổng quan</span></button>
         <button type="button" class="sidebar-nav-btn" data-nav="transactions">${ICONS.list}<span>Sổ giao dịch</span></button>
         <button type="button" class="sidebar-nav-btn" data-nav="debts">${ICONS.debt}<span>Sổ nợ</span></button>
-        <button type="button" class="sidebar-nav-btn" data-nav="reports">${ICONS.chart}<span>Báo cáo</span></button>
-        <button type="button" class="sidebar-nav-btn" data-nav="budgets">${ICONS.target}<span>Ngân sách</span></button>
         <button type="button" class="sidebar-nav-btn" data-nav="wallets">${ICONS.wallet}<span>Ví tiền</span></button>
         <button type="button" class="sidebar-nav-btn" data-nav="categories">${ICONS.tag}<span>Danh mục</span></button>
         <div class="sidebar-footer">
@@ -144,17 +138,11 @@ function renderActiveView(state) {
     case 'debts':
       renderDebts(root, state, ctx);
       break;
-    case 'reports':
-      renderReports(root, state, ctx);
-      break;
     case 'wallets':
       renderWallets(root, state, ctx);
       break;
     case 'categories':
       renderCategories(root, state, ctx);
-      break;
-    case 'budgets':
-      renderBudgets(root, state, ctx);
       break;
     case 'settings':
       renderSettings(root, state, ctx);

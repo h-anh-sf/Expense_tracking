@@ -24,10 +24,8 @@ export async function renderSettings(container, state, { onNavigate, syncEngine 
   container.innerHTML = `
     <div class="card" style="padding:8px 12px;">
       <div class="subtle" style="padding:6px 8px;">Quản lý</div>
-      <button type="button" class="menu-item" data-nav="reports"><strong>📊 Báo cáo & Biểu đồ</strong><span class="subtle">→</span></button>
       <button type="button" class="menu-item" data-nav="wallets"><strong>👛 Quản lý ví</strong><span class="subtle">${state.wallets.length} ví →</span></button>
       <button type="button" class="menu-item" data-nav="categories"><strong>🏷️ Danh mục Thu / Chi</strong><span class="subtle">${state.categories.length} mục →</span></button>
-      <button type="button" class="menu-item" data-nav="budgets"><strong>🎯 Ngân sách tháng</strong><span class="subtle">${state.budgets.length} mục →</span></button>
     </div>
 
     <div class="card col" style="gap:12px;">
@@ -73,10 +71,6 @@ export async function renderSettings(container, state, { onNavigate, syncEngine 
         <button type="button" class="btn btn-secondary" data-action="sync-now">Đồng bộ ngay</button>
         <button type="button" class="btn btn-secondary" data-action="full-pull">Kéo lại toàn bộ</button>
       </div>
-      <label class="row subtle" style="cursor:pointer;">
-        <input type="checkbox" data-action="toggle-carry-over" ${localStorage.getItem('expense_carry_over_enabled') !== '0' ? 'checked' : ''} />
-        Mang tiền dư tháng trước vào Tổng thu tháng sau (không cộng đôi số dư ví & báo cáo năm)
-      </label>
     </div>
 
     <div class="card col" style="gap:12px;">
@@ -115,7 +109,7 @@ export async function renderSettings(container, state, { onNavigate, syncEngine 
         Nhập file JSON dự phòng
         <input type="file" accept="application/json" data-action="import-json" class="hidden" />
       </label>
-      <button type="button" class="btn btn-secondary" data-action="force-update">Cập nhật giao diện mới nhất (v15)</button>
+      <button type="button" class="btn btn-secondary" data-action="force-update">Cập nhật giao diện mới nhất (v16)</button>
       <button type="button" class="btn btn-danger" data-action="wipe-local">Xóa sạch dữ liệu local trên máy này</button>
       <span class="subtle">Nút cập nhật giao diện chỉ làm mới cache code (giữ nguyên dữ liệu). Xóa local không ảnh hưởng dữ liệu trên Google Sheets.</span>
     </div>
@@ -161,11 +155,6 @@ export async function renderSettings(container, state, { onNavigate, syncEngine 
     await syncEngine.saveConfig(readSyncForm());
     const res = await syncEngine.syncNow({ fullPull: true, reason: 'manual-full' });
     showToast(res.ok ? 'Đã kéo lại toàn bộ dữ liệu!' : (res.message || 'Lỗi tải lại'));
-  });
-
-  container.querySelector('[data-action="toggle-carry-over"]')?.addEventListener('change', (e) => {
-    localStorage.setItem('expense_carry_over_enabled', e.target.checked ? '1' : '0');
-    showToast(e.target.checked ? 'Đã bật mang tiền dư tháng trước' : 'Đã tắt mang tiền dư tháng trước');
   });
 
   container.querySelector('[data-action="lock-now"]')?.addEventListener('click', () => {
