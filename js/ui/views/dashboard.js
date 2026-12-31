@@ -224,10 +224,21 @@ export function renderDashboard(container, state, { onNavigate }) {
           ` : ''}
         </div>
       </div>
-      <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
-        <span class="subtle">${isYear ? 'Tiết kiệm năm' : 'Còn lại trong tháng'}</span>
-        <strong class="money ${summary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(summary.net, { hidden: privacyHidden, sign: true })}</strong>
-      </div>
+      ${!isYear ? `
+        <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+          <span class="subtle">Số dư tháng trước</span>
+          <strong class="money ${prevSummary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(prevSummary.net, { hidden: privacyHidden, sign: true })}</strong>
+        </div>
+        <div class="row-between" style="margin-top:8px;">
+          <span class="subtle">Còn lại trong tháng</span>
+          <strong class="money ${summary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(summary.net, { hidden: privacyHidden, sign: true })}</strong>
+        </div>
+      ` : `
+        <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+          <span class="subtle">Tiết kiệm năm</span>
+          <strong class="money ${summary.net >= 0 ? 'text-green' : 'text-red'}">${formatMoney(summary.net, { hidden: privacyHidden, sign: true })}</strong>
+        </div>
+      `}
     </div>
 
     <div class="desktop-grid-2">
