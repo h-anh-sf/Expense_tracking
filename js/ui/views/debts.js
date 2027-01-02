@@ -1,4 +1,4 @@
-import { debtsRepo } from '../../db/repos.js';
+import { debtsRepo, transactionsRepo } from '../../db/repos.js';
 import { computeDebtStatus, computeDebtSummary } from '../../domain/calculations.js';
 import {
   dateInputToIso,
@@ -196,11 +196,15 @@ function openDebtDetailModal(debt) {
           <div class="list-group" style="margin-top:6px;">
             ${st.payments.map((p) => `
               <div class="row-between" style="padding:8px 2px;border-bottom:1px solid var(--border-subtle);font-size:13.5px;">
-                <div class="col" style="gap:1px;">
-                  <span>${escapeHtml(p.note || payTitle)}</span>
+                <div class="col" style="gap:1px;min-width:0;">
+                  <span class="truncate">${escapeHtml(p.note || payTitle)}</span>
                   <span class="subtle">${escapeHtml(walletMap.get(p.wallet_id)?.name || 'Ví')} · ${formatShortDate(p.occurred_at)}</span>
                 </div>
-                <strong class="money text-green">${formatMoney(p.amount, { hidden: privacyHidden })}</strong>
+                <div class="row" style="gap:6px;flex-shrink:0;">
+                  <strong class="money text-green">${formatMoney(p.amount, { hidden: privacyHidden })}</strong>
+                  <button type="button" class="btn btn-secondary btn-sm" style="height:28px;padding:0 8px;font-size:12px;" data-edit-pay="${escapeHtml(p.id)}">Sửa</button>
+                  <button type="button" class="btn btn-danger btn-sm" style="height:28px;padding:0 8px;font-size:12px;" data-del-pay="${escapeHtml(p.id)}">Xóa</button>
+                </div>
               </div>
             `).join('')}
           </div>
@@ -240,12 +244,111 @@ function openDebtDetailModal(debt) {
     close();
   });
 
+  backdrop.querySelectorAll('[data-edit-pay]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const payment = st.payments.find((p) => p.id === btn.dataset.editPay);
+      if (!payment) return;
+      const maxAllowed = st.remaining + Math.round(Number(payment.amount) || 0);
+      openEditPaymentModal(debt, payment, maxAllowed, () => {
+        close();
+        openDebtDetailModal(debt);
+      });
+    });
+  });
+
+  backdrop.querySelectorAll('[data-del-pay]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Xóa đợt thu / trả nợ này? (Số dư ví và dư nợ còn lại sẽ tự cập nhật)')) return;
+      await transactionsRepo.remove(btn.dataset.delPay);
+      await store.reloadData();
+      showToast('Đã xóa đợt thanh toán');
+      close();
+      openDebtDetailModal(debt);
+    });
+  });
+
   backdrop.querySelector('[data-action="delete-debt"]').addEventListener('click', async () => {
     if (!confirm('Xóa khoản nợ này và toàn bộ giao dịch thu/trả liên quan?')) return;
     await debtsRepo.removeWithTransactions(debt.id);
     await store.reloadData();
     showToast('Đã xóa khoản nợ');
     close();
+  });
+
+  document.body.appendChild(backdrop);
+}
+
+function openEditPaymentModal(debt, payment, maxAllowed, onSaved) {
+  const { wallets } = store.state;
+  const activeWallets = wallets.filter((w) => !w.is_archived || w.id === payment.wallet_id);
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.style.zIndex = '75';
+  const close = () => backdrop.remove();
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) close();
+  });
+
+  backdrop.innerHTML = `
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Sửa đợt ${debt.type === 'lend' ? 'thu nợ' : 'trả nợ'}</h3>
+        <button type="button" class="icon-btn" data-action="close">${ICONS.close}</button>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Số tiền (VND)</label>
+          <input class="input money" type="number" data-field="amount" value="${payment.amount}" />
+        </div>
+        <div class="field">
+          <label>${debt.type === 'lend' ? 'Nhận vào ví' : 'Trả từ ví'}</label>
+          <select class="select" data-field="walletId">
+            ${activeWallets.map((w) => `<option value="${escapeHtml(w.id)}" ${w.id === payment.wallet_id ? 'selected' : ''}>${escapeHtml(w.icon)} ${escapeHtml(w.name)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Ngày</label>
+          <input class="input" type="date" data-field="date" value="${toDateInputValue(payment.occurred_at)}" />
+        </div>
+        <div class="field">
+          <label>Ghi chú</label>
+          <input class="input" type="text" data-field="note" value="${escapeHtml(payment.note || '')}" />
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary" style="width:100%;flex-shrink:0;" data-action="save">Lưu thay đổi</button>
+    </div>
+  `;
+
+  backdrop.querySelector('[data-action="close"]').addEventListener('click', close);
+  backdrop.querySelector('[data-action="save"]').addEventListener('click', async () => {
+    const amount = Math.round(Number(backdrop.querySelector('[data-field="amount"]').value) || 0);
+    const walletId = backdrop.querySelector('[data-field="walletId"]').value;
+    const date = backdrop.querySelector('[data-field="date"]').value;
+    const note = backdrop.querySelector('[data-field="note"]').value.trim();
+
+    if (amount <= 0) {
+      showToast('Số tiền phải lớn hơn 0');
+      return;
+    }
+    if (amount > maxAllowed) {
+      showToast(`Số tiền vượt quá dư nợ tối đa (${formatMoney(maxAllowed)})`);
+      return;
+    }
+
+    await transactionsRepo.save({
+      ...payment,
+      wallet_id: walletId,
+      amount,
+      note,
+      occurred_at: dateInputToIso(date),
+    });
+    await store.reloadData();
+    showToast('Đã cập nhật đợt thanh toán');
+    close();
+    if (typeof onSaved === 'function') onSaved();
   });
 
   document.body.appendChild(backdrop);
