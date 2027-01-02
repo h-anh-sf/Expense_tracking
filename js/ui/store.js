@@ -6,7 +6,7 @@ import {
   transactionsRepo,
   walletsRepo,
 } from '../db/repos.js';
-import { currentMonthKey } from '../utils/format.js';
+import { currentMonthKey, toDateInputValue } from '../utils/format.js';
 
 class AppStore extends EventTarget {
   constructor() {
@@ -49,7 +49,14 @@ class AppStore extends EventTarget {
     ]);
 
     categories.sort((a, b) => (a.sort_order || 99) - (b.sort_order || 99) || a.name.localeCompare(b.name, 'vi'));
-    transactions.sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+    transactions.sort((a, b) => {
+      const dayA = toDateInputValue(a.occurred_at);
+      const dayB = toDateInputValue(b.occurred_at);
+      if (dayA !== dayB) return dayB.localeCompare(dayA);
+      const createdDiff = (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+      if (createdDiff !== 0) return createdDiff;
+      return (Date.parse(b.occurred_at) || 0) - (Date.parse(a.occurred_at) || 0);
+    });
     debts.sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
 
     this.state = {
